@@ -9,11 +9,11 @@ are not modified.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The root install brings up the client package, and the dev server serves the client page with a WebSocket proxy to the mock server.
-- [ ] TypeScript runs in strict mode and the typecheck passes for both packages.
-- [ ] The client suite runs with Vitest through the recursive workspace command, next to the server suite.
-- [ ] ESLint and Prettier run on the client package only and report no problems.
-- [ ] PixiJS boots the canvas with no console error, the canvas follows the device pixel ratio, and a placeholder is drawn so the render path is visibly working.
-- [ ] The client package exposes one-command scripts for dev, build, test, typecheck, lint and format, and the mock server is untouched.
+- [x] The root install brings up the client package, and the dev server serves the client page with a WebSocket proxy to the mock server. Verified: the page answers 200 and a `hello` sent through the proxy gets a `welcome` from the mock server.
+- [x] TypeScript runs in strict mode and the typecheck passes for both packages.
+- [x] The client suite runs with Vitest through the recursive workspace command, next to the server suite. Verified: the recursive command runs both, and the server suite stays green with 50 tests.
+- [x] ESLint and Prettier run on the client package only and report no problems.
+- [x] PixiJS boots the canvas with no console error, the canvas follows the device pixel ratio, and a placeholder is drawn so the render path is visibly working.
+- [x] The client package exposes one-command scripts for dev, build, test, typecheck, lint and format, and the mock server is untouched.
