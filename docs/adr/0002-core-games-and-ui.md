@@ -25,5 +25,6 @@ The coin flip is the first game, and it is the only one that exists.
   implements, and the registry can wait until there is a second game to register.
 - The presenter interface is what keeps the game out of the core: the core announces the round
   and the game decides how it looks.
-- Every module that owns behaviour is a class. The only functions are pure helpers and the
-  socket factory, which wraps the platform `WebSocket` and is the seam the tests drive.
+- Every module that owns behaviour is a class. The only functions are pure helpers, the
+  socket factory, which wraps the platform `WebSocket` and is the seam the tests drive, and
+  the small factories that build one view object.

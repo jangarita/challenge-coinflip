@@ -1,0 +1,53 @@
+/**
+ * The flip plan: where the coin comes to rest.
+ *
+ * The Result comes from the server, and the plan is derived from it before the landing
+ * starts, so the coin can never come to rest on a face the server did not decide. The coin
+ * rests on a pose, heads at zero and tails half a turn from it, and the plan picks the next
+ * pose of that face ahead of the coin: both faces are reachable from any angle.
+ */
+import type { Pick } from './protocol.ts';
+
+/** A full turn, in radians. */
+const TURN = Math.PI * 2;
+
+/** The pose each face rests in. */
+const POSE: Record<Pick, number> = { heads: 0, tails: Math.PI };
+
+export type FlipPlan = {
+  /** Where the coin is now, in radians. */
+  startAngle: number;
+  /** Where it comes to rest, in radians. */
+  targetAngle: number;
+  /** How many half turns the landing makes. */
+  halfTurns: number;
+};
+
+/**
+ * The landing plan: from the angle the coin is at, the pose it comes to rest on.
+ *
+ * The pose is at least half a turn ahead, so the landing is always a visible tumble, and at
+ * most a turn and a half ahead, so the coin never spins for longer than it has to.
+ */
+export function planFlip(startAngle: number, result: Pick): FlipPlan {
+  const pose = POSE[result];
+  const turns = Math.ceil((startAngle - pose + Math.PI) / TURN);
+  const targetAngle = pose + turns * TURN;
+
+  return { startAngle, targetAngle, halfTurns: (targetAngle - startAngle) / Math.PI };
+}
+
+/** The face the coin shows at an angle: the front one, or the back one. */
+export function faceAt(angle: number): Pick {
+  return Math.cos(angle) >= 0 ? 'heads' : 'tails';
+}
+
+/**
+ * The ease the landing uses: it starts slow, ends slow, and never goes backwards.
+ *
+ * The coin slows down into its landing instead of stopping dead, and the angle it shows on
+ * the way is the angle the plan asked for.
+ */
+export function easeInOut(progress: number): number {
+  return -(Math.cos(Math.PI * progress) - 1) / 2;
+}

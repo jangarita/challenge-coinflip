@@ -7,6 +7,9 @@
 
 export type Pick = 'heads' | 'tails';
 
+/** The name of each face, as the player reads it. */
+export const FACE_LABEL: Record<Pick, string> = { heads: 'Heads', tails: 'Tails' };
+
 export type Round = {
   id: string;
   bet: number;

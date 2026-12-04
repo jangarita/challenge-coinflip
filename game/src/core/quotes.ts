@@ -156,10 +156,14 @@ export class QuoteStore {
     this.emit();
   }
 
-  /** The answer never arrived: the Quote in hand is not trustworthy, so it goes and is asked again. */
-  lost(bet: number): void {
-    this.askedAt.delete(bet);
+  /**
+   * The Quote in hand is not valid any more: the server spent it with a Round, or the
+   * answer never arrived. It goes, and a fresh one is asked for.
+   */
+  discard(bet: number): void {
     this.quotes.delete(bet);
+    this.askedAt.delete(bet);
+    this.stopRefresh();
     this.scheduleRequest(bet);
     this.emit();
   }

@@ -29,7 +29,8 @@ export type Quote = {
 /** What a game declares to the core: the side the player picks, and the round the server decides. */
 export type GameContract = {
   Pick: string;
-  Round: unknown;
+  /** The core never looks inside a Round, but it acknowledges it, so it needs its id. */
+  Round: { id: string };
 };
 
 export type ClientMessage<C extends GameContract> =

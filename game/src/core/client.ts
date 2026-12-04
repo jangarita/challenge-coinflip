@@ -1,12 +1,11 @@
 import { Emitter } from './emitter.ts';
-import { clampBet, type GameContract, type ServerMessage } from './protocol.ts';
+import { clampBet, type ClientMessage, type GameContract, type ServerMessage } from './protocol.ts';
 import { QuoteStore, type QuoteSnapshot } from './quotes.ts';
+import { RoundMachine, type RoundPresenter, type RoundState } from './round.ts';
 import type { SocketFactory } from './socket.ts';
 import { Transport, type TransportEvent } from './transport.ts';
 
 export type ConnectionState = 'idle' | 'connecting' | 'ready' | 'recovering' | 'terminal';
-
-export type RoundPhase = 'idle' | 'requesting' | 'presenting' | 'acknowledging' | 'settled';
 
 export type Connection = {
   socket: 'closed' | 'open';
@@ -18,10 +17,7 @@ export type Connection = {
 
 export type ClientState<C extends GameContract> = {
   connection: Connection;
-  round: {
-    phase: RoundPhase;
-    round: C['Round'] | null;
-  };
+  round: RoundState<C>;
   quote: QuoteSnapshot & {
     /** True when the player may place a Round: a live Quote for this Bet, and a Balance that covers it. */
     canPlaceRound: boolean;
@@ -33,12 +29,14 @@ export type StorageLike = {
   setItem(key: string, value: string): void;
 };
 
-export type ClientOptions = {
+export type ClientOptions<C extends GameContract> = {
   /** The game endpoint, without query parameters. */
   baseUrl: string;
   /** Where the Session id is kept. Each game names its own, so two games never share one. */
   sessionKey: string;
   socketFactory: SocketFactory;
+  /** How the game plays a Round back to the player. */
+  presenter: RoundPresenter<C>;
   storage?: StorageLike;
   userId?: string;
   clientVersion?: string;
@@ -60,13 +58,14 @@ const DEFAULT_BET = 10;
  */
 export class GameClient<C extends GameContract> {
   private readonly events = new Emitter<ClientState<C>>();
-  private readonly options: ClientOptions;
+  private readonly options: ClientOptions<C>;
   private readonly quotes: QuoteStore;
+  private readonly round: RoundMachine<C>;
   private state: ClientState<C>;
   private transport: Transport<C> | null = null;
   private queuedBet: number | null = null;
 
-  constructor(options: ClientOptions) {
+  constructor(options: ClientOptions<C>) {
     this.options = options;
     this.quotes = new QuoteStore(
       {
@@ -75,12 +74,19 @@ export class GameClient<C extends GameContract> {
       },
       DEFAULT_BET,
     );
+    this.round = new RoundMachine<C>({
+      presenter: options.presenter,
+      send: (message) => this.send(message),
+      onBalance: (balance) => this.patchConnection({ balance }),
+      onQuoteSpent: (bet) => this.quotes.discard(bet),
+    });
     this.state = {
       connection: { socket: 'closed', state: 'idle', sessionId: null, balance: null, error: null },
-      round: { phase: 'idle', round: null },
+      round: this.round.snapshot,
       quote: { ...this.quotes.snapshot, canPlaceRound: false },
     };
     this.quotes.events.on(() => this.refreshQuote());
+    this.round.events.on((round) => this.patchRound(round));
     this.quotes.setBet(DEFAULT_BET);
   }
 
@@ -117,6 +123,31 @@ export class GameClient<C extends GameContract> {
       return;
     }
     this.quotes.setBet(clampBet(bet));
+  }
+
+  /** The player pressed Flip: the Round is placed and the coin leaves right away. */
+  placeRound(pick: C['Pick']): void {
+    const quote = this.state.quote.quote;
+    if (!this.state.quote.canPlaceRound || quote === null) {
+      return;
+    }
+
+    // The Quote is spent when the server decides the Round, not now: a refusal leaves it
+    // alone, and the player flips again with the same Quote.
+    this.round.place({
+      bet: quote.bet,
+      pick,
+      quoteId: quote.quoteId,
+      quotedMultiplier: quote.multiplier,
+    });
+  }
+
+  private send(message: ClientMessage<C>): Promise<ServerMessage<C>> {
+    const transport = this.transport;
+    if (transport === null) {
+      return Promise.reject(new Error('no socket'));
+    }
+    return transport.request(message);
   }
 
   private buildUrl(): string {
@@ -217,7 +248,8 @@ export class GameClient<C extends GameContract> {
         }
       })
       .catch(() => {
-        this.quotes.lost(bet);
+        // The answer never arrived: the Quote in hand is not trustworthy.
+        this.quotes.discard(bet);
       });
   }
 
@@ -243,14 +275,21 @@ export class GameClient<C extends GameContract> {
     this.refreshQuote();
   }
 
+  private patchRound(round: RoundState<C>): void {
+    this.state = { ...this.state, round };
+    this.refreshQuote();
+  }
+
   private refreshQuote(): void {
     const snapshot = this.quotes.snapshot;
     const balance = this.state.connection.balance;
+    const phase = this.state.round.phase;
+    const ready = phase === 'idle' || phase === 'settled';
     this.state = {
       ...this.state,
       quote: {
         ...snapshot,
-        canPlaceRound: snapshot.live && balance !== null && snapshot.bet <= balance,
+        canPlaceRound: snapshot.live && ready && balance !== null && snapshot.bet <= balance,
       },
     };
     this.events.emit(this.state);

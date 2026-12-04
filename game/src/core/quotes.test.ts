@@ -175,7 +175,7 @@ describe('quote store', () => {
     vi.advanceTimersByTime(150);
     store.accept(quote(20, 1.98, 'q20'));
 
-    store.lost(20);
+    store.discard(20);
     vi.advanceTimersByTime(150);
 
     expect(asked).toEqual([20, 20]);

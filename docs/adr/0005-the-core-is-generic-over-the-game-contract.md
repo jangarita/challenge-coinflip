@@ -19,6 +19,9 @@ it without ever looking inside a round.
 
 - The state is generic: `ClientState<C>` carries a round of type `C['Round']`. The views that
   do not care about the round, the balance and the status, depend on the connection type alone.
+- The core still needs the round's id, because it is the core that acknowledges the round, so
+  the contract declares a round as an object with an `id` and nothing else the core may not
+  read.
 - The core's tests carry their own minimal contract, so they do not depend on a game.
 - A second game with a different round shape declares its contract and reuses the core as it
   is.

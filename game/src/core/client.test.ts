@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { GameClient, type ClientState } from './client.ts';
+import { FakePresenter } from './testing/fakePresenter.ts';
 import { FakeSocket } from './testing/fakeSocket.ts';
 import type { TestContract } from './testing/testContract.ts';
 
@@ -10,12 +11,14 @@ type Harness = {
   sockets: FakeSocket[];
   storage: Map<string, string>;
   states: ClientState<TestContract>[];
+  presenter: FakePresenter;
 };
 
 function setup(): Harness {
   const sockets: FakeSocket[] = [];
   const storage = new Map<string, string>();
   const states: ClientState<TestContract>[] = [];
+  const presenter = new FakePresenter();
 
   const client = new GameClient<TestContract>({
     baseUrl: 'ws://localhost:8080/games/test',
@@ -25,6 +28,7 @@ function setup(): Harness {
       sockets.push(socket);
       return socket;
     },
+    presenter,
     storage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => {
@@ -36,7 +40,7 @@ function setup(): Harness {
 
   client.on((state) => states.push(state));
 
-  return { client, sockets, storage, states };
+  return { client, sockets, storage, states, presenter };
 }
 
 /** The Bets the client asked the server to quote. */
@@ -55,6 +59,32 @@ function quoteRequestFor(
     ?.sentMessages()
     .find((message) => message['type'] === 'get_quote' && message['bet'] === bet);
 }
+
+/** Every message of one kind the client sent. */
+function sentOfType(socket: FakeSocket | undefined, type: string): Record<string, unknown>[] {
+  return (socket?.sentMessages() ?? []).filter((message) => message['type'] === type);
+}
+
+/** The phases the round went through, in order, without the repeats. */
+function phases(states: ClientState<TestContract>[]): string[] {
+  const seen: string[] = [];
+  for (const state of states) {
+    if (seen.at(-1) !== state.round.phase) {
+      seen.push(state.round.phase);
+    }
+  }
+  return seen;
+}
+
+const ROUND: TestContract['Round'] = {
+  id: 'r1',
+  bet: 10,
+  pick: 'heads',
+  result: 'heads',
+  multiplier: 1.98,
+  payout: 19.8,
+  state: 'open',
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -325,5 +355,164 @@ describe('client quotes', () => {
 
     expect(client.snapshot.quote.quote?.quoteId).toBe('q2');
     expect(client.snapshot.quote.canPlaceRound).toBe(false);
+  });
+});
+
+describe('client rounds', () => {
+  /** A client that is ready to flip: connected, with a live Quote for the Bet. */
+  async function ready(): Promise<Harness> {
+    vi.useFakeTimers();
+    const harness = setup();
+    harness.client.connect();
+    const socket = harness.sockets[0];
+    socket?.open();
+
+    socket?.receive({
+      reqId: socket?.lastSent()['reqId'],
+      type: 'welcome',
+      sessionId: 'session-1',
+      gameId: 'test',
+      userId: 'tester',
+      balance: 1000,
+      openRound: null,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    vi.advanceTimersByTime(200);
+    socket?.receive({
+      reqId: quoteRequestFor(socket, 10)?.['reqId'],
+      type: 'quote',
+      quoteId: 'q1',
+      bet: 10,
+      multiplier: 1.98,
+      expiresAt: '2026-01-01T00:00:00.000Z',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    return harness;
+  }
+
+  it('places the Round with the Bet, the Pick and the live Quote', async () => {
+    const { client, sockets } = await ready();
+
+    client.placeRound('tails');
+
+    const placed = sentOfType(sockets[0], 'place_round')[0];
+    expect(placed?.['bet']).toBe(10);
+    expect(placed?.['pick']).toBe('tails');
+    expect(placed?.['quoteId']).toBe('q1');
+  });
+
+  it('launches the coin without waiting for the Reply', async () => {
+    const { client, presenter } = await ready();
+
+    client.placeRound('heads');
+
+    expect(presenter.launched).toBe(1);
+    expect(presenter.presented).toEqual([]);
+  });
+
+  it('walks the round through its phases and acknowledges it once', async () => {
+    const { client, sockets, states, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    expect(phases(states)).toEqual(['idle', 'requesting']);
+
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.presented).toEqual([ROUND]);
+    expect(presenter.quotedMultipliers).toEqual([1.98]);
+    expect(phases(states)).toEqual(['idle', 'requesting', 'presenting']);
+
+    // The Ack waits for the playback to end.
+    presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(phases(states)).toEqual(['idle', 'requesting', 'presenting', 'acknowledging']);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(1);
+
+    socket?.receive({
+      reqId: sentOfType(socket, 'ack_round')[0]?.['reqId'],
+      type: 'acked',
+      roundId: ROUND.id,
+      balance: 1048,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(phases(states)).toEqual([
+      'idle',
+      'requesting',
+      'presenting',
+      'acknowledging',
+      'settled',
+    ]);
+    expect(client.snapshot.connection.balance).toBe(1048);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(1);
+  });
+
+  it('does not place a second Round while one is in flight', async () => {
+    const { client, sockets } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    client.placeRound('tails');
+
+    expect(sentOfType(socket, 'place_round')).toHaveLength(1);
+  });
+
+  it('recalls the coin and shows no Round when the server refuses', async () => {
+    const { client, sockets, states, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'error',
+      code: 'INTERNAL',
+      message: 'simulated failure',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.recalled).toBe(1);
+    expect(client.snapshot.round.round).toBeNull();
+    expect(phases(states)).toEqual(['idle', 'requesting', 'idle']);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(0);
+  });
+
+  it('keeps the Quote when the server refuses, and spends it when it decides', async () => {
+    const { client, sockets } = await ready();
+    const socket = sockets[0];
+
+    // A refusal creates no Round, so the server does not spend the Quote.
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'error',
+      code: 'INTERNAL',
+      message: 'simulated failure',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.snapshot.quote.quote?.quoteId).toBe('q1');
+
+    // The Round is decided, so the Quote is spent and a fresh one is asked for.
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round').at(-1)?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.snapshot.quote.quote).toBeNull();
+
+    vi.advanceTimersByTime(200);
+    expect(quoteRequests(socket)).toEqual([10, 10]);
   });
 });

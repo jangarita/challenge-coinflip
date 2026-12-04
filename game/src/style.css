@@ -276,3 +276,91 @@ body {
   background: #2a2a33;
   color: #6a6a78;
 }
+
+.pick {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.pick__face {
+  flex: 1;
+  height: 44px;
+  border: 1px solid #33333f;
+  border-radius: 12px;
+  background: #1e1e26;
+  color: #f5f5f7;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.pick__face[aria-pressed='true'] {
+  border-color: #e0b64a;
+  background: #2a2417;
+  color: #e0b64a;
+}
+
+.result {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  width: max-content;
+  max-width: 92vw;
+  padding: 10px 16px;
+  border: 1px solid #33333f;
+  border-radius: 14px;
+  background: rgba(20, 20, 26, 0.9);
+  transform: translate(-50%, -50%);
+}
+
+.result[hidden] {
+  display: none;
+}
+
+.result > * {
+  white-space: nowrap;
+}
+
+.result__face {
+  margin: 0;
+  color: #e0b64a;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.result__outcome {
+  margin: 0;
+  color: #9a9aa5;
+  font-size: 0.85rem;
+}
+
+.result[data-tone='win'] .result__outcome {
+  color: #8fe0a0;
+}
+
+.result[data-tone='loss'] .result__outcome {
+  color: #ff9a9a;
+}
+
+.result__payout {
+  margin: 0;
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.result__multiplier {
+  margin: 0;
+  color: #9a9aa5;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}

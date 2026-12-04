@@ -7,7 +7,10 @@ import { FlipButton } from '../../ui/flip.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
-import { CoinScene } from './coin.ts';
+import { Coin } from './coin.ts';
+import { PickView } from './pick.ts';
+import { CoinFlipPresenter } from './presenter.ts';
+import { ResultCard } from './result.ts';
 import type { Contract } from './protocol.ts';
 import '../../style.css';
 
@@ -48,13 +51,18 @@ async function boot(): Promise<void> {
   const appMilestones: Milestone[] = ['document', 'script'];
 
   const stage = await Stage.create(host);
-  stage.app.stage.addChild(new CoinScene(stage.app));
+  const coin = new Coin(stage.app);
+  stage.app.stage.addChild(coin);
   appMilestones.push('engine');
+
+  const card = new ResultCard(host);
+  const presenter = new CoinFlipPresenter(coin, card);
 
   const client = new GameClient<Contract>({
     baseUrl: gameUrl(),
     sessionKey: 'coinflip.sessionId',
     socketFactory: browserSocketFactory,
+    presenter,
     storage: window.sessionStorage,
     userId: userId(),
   });
@@ -69,7 +77,8 @@ async function boot(): Promise<void> {
 
   const bet = new BetView(panel, (value) => client.setBet(value));
   const quote = new QuoteView(panel);
-  const flip = new FlipButton(panel);
+  const pick = new PickView(panel);
+  const flip = new FlipButton(panel, () => client.placeRound(pick.value));
 
   const render = (state: ClientState<Contract>): void => {
     loading.update(milestones(state, appMilestones));

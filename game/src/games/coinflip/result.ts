@@ -1,0 +1,90 @@
+import { FACE_LABEL, type Round } from './protocol.ts';
+
+/** How long the Payout takes to count up, in milliseconds. */
+const COUNT_MS = 600;
+
+function line(className: string): HTMLElement {
+  const element = document.createElement('p');
+  element.className = className;
+  return element;
+}
+
+/**
+ * The result card: what the server decided, and what it pays.
+ *
+ * The card is driven by the playback and not by the state: it appears when the coin comes
+ * to rest, and its count-up is part of the presentation, so the Round is acknowledged only
+ * once the player has seen the number.
+ */
+export class ResultCard {
+  private readonly root: HTMLElement;
+  private readonly face: HTMLElement;
+  private readonly outcome: HTMLElement;
+  private readonly payout: HTMLElement;
+  private readonly multiplier: HTMLElement;
+
+  constructor(host: HTMLElement) {
+    this.root = document.createElement('div');
+    this.root.className = 'result';
+    this.root.hidden = true;
+
+    this.face = line('result__face');
+    this.outcome = line('result__outcome');
+    this.outcome.setAttribute('role', 'status');
+    this.payout = line('result__payout');
+    this.multiplier = line('result__multiplier');
+
+    this.root.append(this.face, this.outcome, this.payout, this.multiplier);
+    host.append(this.root);
+  }
+
+  /** Shows the Round the server decided, and counts the Payout up on a win. */
+  async show(round: Round, quotedMultiplier: number | null): Promise<void> {
+    const won = round.result === round.pick;
+
+    this.face.textContent = FACE_LABEL[round.result];
+    this.outcome.textContent = won ? 'You won' : 'You lost';
+    this.root.dataset['tone'] = won ? 'win' : 'loss';
+    this.multiplier.textContent = this.multiplierText(round.multiplier, quotedMultiplier);
+    this.root.hidden = false;
+
+    if (round.payout > 0) {
+      this.payout.textContent = (0).toFixed(2);
+      await this.countUp(round.payout);
+    } else {
+      this.payout.textContent = (0).toFixed(2);
+    }
+  }
+
+  hide(): void {
+    this.root.hidden = true;
+  }
+
+  /** The Applied multiplier, and the Quoted one next to it when they differ. */
+  private multiplierText(applied: number, quoted: number | null): string {
+    const appliedText = `Applied ${applied.toFixed(2)}x`;
+    if (quoted === null || Math.abs(quoted - applied) < 0.005) {
+      return appliedText;
+    }
+    return `${appliedText} · Quoted ${quoted.toFixed(2)}x`;
+  }
+
+  private countUp(to: number): Promise<void> {
+    return new Promise((resolve) => {
+      const startedAt = performance.now();
+      const step = (now: number): void => {
+        const progress = Math.min(1, (now - startedAt) / COUNT_MS);
+        const eased = 1 - (1 - progress) * (1 - progress);
+        this.payout.textContent = (to * eased).toFixed(2);
+
+        if (progress < 1) {
+          requestAnimationFrame(step);
+        } else {
+          this.payout.textContent = to.toFixed(2);
+          resolve();
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+}

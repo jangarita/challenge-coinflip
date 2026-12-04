@@ -22,6 +22,7 @@ export class LoadingOverlay {
   private readonly root: HTMLDivElement;
   private readonly fill: HTMLDivElement;
   private readonly label: HTMLParagraphElement;
+  private lifted = false;
 
   constructor(host: HTMLElement) {
     this.root = document.createElement('div');
@@ -47,7 +48,9 @@ export class LoadingOverlay {
     const last = milestones.at(-1);
     this.label.textContent = last ? LABELS[last] : 'Starting';
 
-    this.root.classList.toggle('loading--hidden', milestones.includes('socket'));
+    // The overlay lifts once and stays lifted: a dropped Socket is not a loading screen.
+    this.lifted = this.lifted || milestones.includes('socket');
+    this.root.classList.toggle('loading--hidden', this.lifted);
   }
 
   destroy(): void {
