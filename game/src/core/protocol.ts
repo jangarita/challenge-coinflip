@@ -9,10 +9,20 @@
 export type ErrorCode =
   'INVALID_BET' | 'QUOTE_EXPIRED' | 'ROUND_OPEN' | 'INSUFFICIENT_BALANCE' | 'INTERNAL';
 
+/** The Bet range the house accepts. */
+export const BET_MIN = 1;
+export const BET_MAX = 5000;
+
+/** The Bet the client sends: one of the integers the house accepts. */
+export function clampBet(bet: number): number {
+  return Math.min(Math.max(Math.round(bet), BET_MIN), BET_MAX);
+}
+
 export type Quote = {
   quoteId: string;
   bet: number;
   multiplier: number;
+  /** Server time. The client never reads it: a Quote's lifetime is measured from the request. */
   expiresAt: string;
 };
 
@@ -49,10 +59,15 @@ export type ServerReply<C extends GameContract> =
   | { type: 'pong' }
   | { type: 'error'; code: ErrorCode; message: string };
 
+export type QuoteChangedPush = {
+  type: 'quote_changed';
+  quoteId: string;
+  bet: number;
+  multiplier: number;
+};
+
 export type ServerPush =
-  | { type: 'balance_changed'; balance: number }
-  | { type: 'quote_changed'; quoteId: string; bet: number; multiplier: number }
-  | { type: 'session_replaced' };
+  { type: 'balance_changed'; balance: number } | QuoteChangedPush | { type: 'session_replaced' };
 
 /** A reply carries the reqId of the request it answers; a push carries none. */
 export type ServerMessage<C extends GameContract> = (ServerReply<C> | ServerPush) & {

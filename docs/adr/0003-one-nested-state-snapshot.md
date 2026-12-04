@@ -5,6 +5,10 @@ The views read it and nothing else. There is no store per concern, no event per 
 framework, because the state is small enough to read in one screen and the tests assert on it
 whole.
 
+The core modules behind it may report their own events: the transport reports the wire and the
+quote store reports the Quote (ADR 0006). The client merges them into the one snapshot, and the
+views still read that whole.
+
 **Considered Options**
 
 - One flat object with a field per value. The simplest to read at first, and the first thing

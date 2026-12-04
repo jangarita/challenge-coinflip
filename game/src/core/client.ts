@@ -1,5 +1,6 @@
 import { Emitter } from './emitter.ts';
-import type { GameContract, Quote, ServerMessage } from './protocol.ts';
+import { clampBet, type GameContract, type ServerMessage } from './protocol.ts';
+import { QuoteStore, type QuoteSnapshot } from './quotes.ts';
 import type { SocketFactory } from './socket.ts';
 import { Transport, type TransportEvent } from './transport.ts';
 
@@ -21,9 +22,9 @@ export type ClientState<C extends GameContract> = {
     phase: RoundPhase;
     round: C['Round'] | null;
   };
-  quote: {
-    bet: number;
-    quote: Quote | null;
+  quote: QuoteSnapshot & {
+    /** True when the player may place a Round: a live Quote for this Bet, and a Balance that covers it. */
+    canPlaceRound: boolean;
   };
 };
 
@@ -43,9 +44,12 @@ export type ClientOptions = {
   clientVersion?: string;
   pingIntervalMs?: number;
   requestTimeoutMs?: number;
+  /** The clock the Quote lifetime is measured against. */
+  now?: () => number;
 };
 
 const DEFAULT_USER_ID = 'player';
+const DEFAULT_BET = 10;
 
 /**
  * The client the game plays: it opens a Session, it keeps the Balance the server reported, and
@@ -57,16 +61,27 @@ const DEFAULT_USER_ID = 'player';
 export class GameClient<C extends GameContract> {
   private readonly events = new Emitter<ClientState<C>>();
   private readonly options: ClientOptions;
+  private readonly quotes: QuoteStore;
   private state: ClientState<C>;
   private transport: Transport<C> | null = null;
+  private queuedBet: number | null = null;
 
   constructor(options: ClientOptions) {
     this.options = options;
+    this.quotes = new QuoteStore(
+      {
+        now: options.now ?? (() => Date.now()),
+        request: (bet) => this.requestQuote(bet),
+      },
+      DEFAULT_BET,
+    );
     this.state = {
       connection: { socket: 'closed', state: 'idle', sessionId: null, balance: null, error: null },
       round: { phase: 'idle', round: null },
-      quote: { bet: 0, quote: null },
+      quote: { ...this.quotes.snapshot, canPlaceRound: false },
     };
+    this.quotes.events.on(() => this.refreshQuote());
+    this.quotes.setBet(DEFAULT_BET);
   }
 
   get snapshot(): ClientState<C> {
@@ -95,6 +110,15 @@ export class GameClient<C extends GameContract> {
     this.transport?.close();
   }
 
+  /** The player changed the Bet. */
+  setBet(bet: number): void {
+    if (!Number.isFinite(bet)) {
+      // A Bet that is not a number is not a change: the Bet stays as it is.
+      return;
+    }
+    this.quotes.setBet(clampBet(bet));
+  }
+
   private buildUrl(): string {
     const url = new URL(this.options.baseUrl);
     url.searchParams.set('userId', this.options.userId ?? DEFAULT_USER_ID);
@@ -112,15 +136,18 @@ export class GameClient<C extends GameContract> {
       case 'open':
         this.patchConnection({ socket: 'open', state: 'connecting' });
         void this.handshake();
+        this.flushQueuedBet();
         break;
       case 'frame':
         this.onPush(event.message);
         break;
       case 'dead':
         this.patchConnection({ state: 'recovering' });
+        this.quotes.clear();
         break;
       case 'closed':
         this.patchConnection({ socket: 'closed', state: 'recovering' });
+        this.quotes.clear();
         break;
       case 'error':
         this.patchConnection({ error: event.message });
@@ -159,6 +186,9 @@ export class GameClient<C extends GameContract> {
       case 'balance_changed':
         this.patchConnection({ balance: message.balance });
         break;
+      case 'quote_changed':
+        this.quotes.applyPush(message);
+        break;
       case 'session_replaced':
         this.patchConnection({
           state: 'terminal',
@@ -170,10 +200,58 @@ export class GameClient<C extends GameContract> {
     }
   }
 
+  private requestQuote(bet: number): void {
+    if (!this.canAsk()) {
+      // The Socket is not up: the Quote is asked as soon as it is.
+      this.queuedBet = bet;
+      return;
+    }
+
+    void this.transport
+      ?.request({ type: 'get_quote', bet })
+      .then((reply) => {
+        if (reply.type === 'quote') {
+          this.quotes.accept(reply);
+        } else {
+          this.quotes.refused(bet);
+        }
+      })
+      .catch(() => {
+        this.quotes.lost(bet);
+      });
+  }
+
+  private flushQueuedBet(): void {
+    if (this.queuedBet === null) {
+      return;
+    }
+    const bet = this.queuedBet;
+    this.queuedBet = null;
+    this.requestQuote(bet);
+  }
+
+  private canAsk(): boolean {
+    const { socket, state } = this.state.connection;
+    return socket === 'open' && state !== 'recovering' && state !== 'terminal';
+  }
+
   private patchConnection(change: Partial<ClientState<C>['connection']>): void {
     this.state = {
       ...this.state,
       connection: { ...this.state.connection, ...change },
+    };
+    this.refreshQuote();
+  }
+
+  private refreshQuote(): void {
+    const snapshot = this.quotes.snapshot;
+    const balance = this.state.connection.balance;
+    this.state = {
+      ...this.state,
+      quote: {
+        ...snapshot,
+        canPlaceRound: snapshot.live && balance !== null && snapshot.bet <= balance,
+      },
     };
     this.events.emit(this.state);
   }

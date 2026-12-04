@@ -39,7 +39,7 @@ The amount a **Player** risks on one **Round**.
 _Avoid_: stake, wager
 
 **Quote**:
-The server's offer for one **Bet**: a multiplier it is willing to apply, with an expiry, kept one per **Bet** until a **Round** spends it. A client displays it and never recomputes it.
+The server's offer for one **Bet**: a multiplier it is willing to apply, with an expiry, kept one per **Bet** until a **Round** spends it. A client displays it and never recomputes it. The **Payout** it would pay is the **Bet** times its multiplier, and a client shows that number as the potential payout.
 _Avoid_: odds, price
 
 **Quoted multiplier**:

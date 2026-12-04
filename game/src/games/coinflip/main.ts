@@ -2,7 +2,10 @@ import { GameClient, type ClientState } from '../../core/client.ts';
 import { browserSocketFactory } from '../../core/socket.ts';
 import { Stage } from '../../core/stage.ts';
 import { BalanceView } from '../../ui/balance.ts';
+import { BetView } from '../../ui/bet.ts';
+import { FlipButton } from '../../ui/flip.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
+import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
 import { CoinScene } from './coin.ts';
 import type { Contract } from './protocol.ts';
@@ -60,10 +63,21 @@ async function boot(): Promise<void> {
   const balance = new BalanceView(host);
   const status = new StatusView(host);
 
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  host.append(panel);
+
+  const bet = new BetView(panel, (value) => client.setBet(value));
+  const quote = new QuoteView(panel);
+  const flip = new FlipButton(panel);
+
   const render = (state: ClientState<Contract>): void => {
     loading.update(milestones(state, appMilestones));
     balance.update(state.connection.balance);
     status.update(state.connection);
+    bet.update(state.quote.bet, state.connection.balance);
+    quote.update(state.quote);
+    flip.update(state.quote.canPlaceRound);
   };
 
   client.on(render);

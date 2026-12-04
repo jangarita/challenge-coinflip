@@ -61,7 +61,7 @@ body {
 
 .status {
   position: absolute;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  top: max(16px, env(safe-area-inset-top));
   left: 16px;
   z-index: 1;
   margin: 0;
@@ -114,4 +114,165 @@ body {
   margin: 0;
   color: #9a9aa5;
   font-size: 0.85rem;
+}
+
+.panel {
+  position: absolute;
+  right: 0;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 100%);
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.quote {
+  display: grid;
+  grid-template-areas:
+    'multiplier-label payout-label'
+    'multiplier-value payout-value'
+    'life life';
+  grid-template-columns: auto auto;
+  justify-content: center;
+  justify-items: center;
+  align-items: baseline;
+  gap: 2px 24px;
+}
+
+.quote__label {
+  color: #9a9aa5;
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.quote__label--multiplier {
+  grid-area: multiplier-label;
+}
+
+.quote__label--payout {
+  grid-area: payout-label;
+}
+
+.quote__multiplier {
+  grid-area: multiplier-value;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.quote__payout {
+  grid-area: payout-value;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #e0b64a;
+}
+
+.quote__life {
+  grid-area: life;
+  width: 100%;
+  height: 2px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #2a2a33;
+  overflow: hidden;
+}
+
+.quote__fill {
+  width: 0;
+  height: 100%;
+  background: #e0b64a;
+  transition: width 200ms linear;
+}
+
+.bet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.bet__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bet__step,
+.bet__chip {
+  border: 1px solid #33333f;
+  border-radius: 10px;
+  background: #1e1e26;
+  color: #f5f5f7;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.bet__step {
+  width: 44px;
+  height: 44px;
+  font-size: 1.2rem;
+}
+
+.bet__field {
+  width: 104px;
+  height: 44px;
+  border: 1px solid #33333f;
+  border-radius: 10px;
+  background: #1e1e26;
+  color: #f5f5f7;
+  font: inherit;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.bet__field[data-invalid='true'] {
+  border-color: #ff7a7a;
+}
+
+.bet__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.bet__chip {
+  min-width: 44px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+.bet__chip--max {
+  color: #e0b64a;
+}
+
+.bet__step:disabled,
+.bet__chip:disabled {
+  opacity: 0.4;
+}
+
+.flip {
+  height: 52px;
+  border: 0;
+  border-radius: 14px;
+  background: #e0b64a;
+  color: #14141a;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.flip:disabled {
+  background: #2a2a33;
+  color: #6a6a78;
 }
