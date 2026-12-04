@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOut, faceAt, planFlip } from './flip.ts';
+import { easeInOut, faceAt, planFlip, skipPose } from './flip.ts';
 import type { Pick } from './protocol.ts';
 
 const RESULTS: Pick[] = ['heads', 'tails'];
@@ -51,6 +51,21 @@ describe('the flip plan', () => {
           expect(angle).toBeGreaterThan(previous);
           previous = angle;
         }
+      }
+    }
+  });
+
+  it('lands on the same face when the playback is skipped', () => {
+    for (const startAngle of START_ANGLES) {
+      for (const result of RESULTS) {
+        const landing = planFlip(startAngle, result);
+        // The player taps the stage while the coin is still moving.
+        const skipped = skipPose(startAngle + 0.4, result);
+
+        // The skip changes the duration, never the face the coin comes to rest on.
+        expect(faceAt(skipped)).toBe(result);
+        expect(faceAt(skipped)).toBe(faceAt(landing.targetAngle));
+        expect(poseOf(skipped)).toBeCloseTo(poseOf(landing.targetAngle), 9);
       }
     }
   });

@@ -9,8 +9,10 @@ import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
 import { Coin } from './coin.ts';
 import { PickView } from './pick.ts';
+import { Playback } from './playback.ts';
 import { CoinFlipPresenter } from './presenter.ts';
 import { ResultCard } from './result.ts';
+import { TurboToggle } from './turbo.ts';
 import type { Contract } from './protocol.ts';
 import '../../style.css';
 
@@ -51,12 +53,13 @@ async function boot(): Promise<void> {
   const appMilestones: Milestone[] = ['document', 'script'];
 
   const stage = await Stage.create(host);
-  const coin = new Coin(stage.app);
+  const playback = new Playback(window.localStorage);
+  const coin = new Coin(stage.app, playback);
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
 
   const card = new ResultCard(host);
-  const presenter = new CoinFlipPresenter(coin, card);
+  const presenter = new CoinFlipPresenter(coin, card, playback);
 
   const client = new GameClient<Contract>({
     baseUrl: gameUrl(),
@@ -75,10 +78,31 @@ async function boot(): Promise<void> {
   panel.className = 'panel';
   host.append(panel);
 
+  // A tap on the stage ends the playback in progress. The controls are not the stage.
+  host.addEventListener('pointerdown', (event) => {
+    if (panel.contains(event.target as Node)) {
+      return;
+    }
+    client.skipRound();
+  });
+
+  // The keyboard reaches the Skip too.
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      client.skipRound();
+    }
+  });
+
   const bet = new BetView(panel, (value) => client.setBet(value));
   const quote = new QuoteView(panel);
   const pick = new PickView(panel);
-  const flip = new FlipButton(panel, () => client.placeRound(pick.value));
+
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  panel.append(actions);
+
+  new TurboToggle(actions, playback);
+  const flip = new FlipButton(actions, () => client.placeRound(pick.value));
 
   const render = (state: ClientState<Contract>): void => {
     loading.update(milestones(state, appMilestones));

@@ -5,7 +5,9 @@ import type { TestContract } from './testContract.ts';
 export class FakePresenter implements RoundPresenter<TestContract> {
   launched = 0;
   recalled = 0;
+  skipped = 0;
   presented: TestContract['Round'][] = [];
+  skippedRounds: TestContract['Round'][] = [];
   quotedMultipliers: (number | null)[] = [];
 
   private resolve: (() => void) | null = null;
@@ -24,6 +26,12 @@ export class FakePresenter implements RoundPresenter<TestContract> {
 
   recall(): void {
     this.recalled += 1;
+  }
+
+  skip(round: TestContract['Round']): void {
+    this.skipped += 1;
+    this.skippedRounds.push(round);
+    this.end();
   }
 
   /** The playback ends. */

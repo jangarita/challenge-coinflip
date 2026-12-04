@@ -259,7 +259,33 @@ body {
   opacity: 0.4;
 }
 
+.actions {
+  display: flex;
+  gap: 10px;
+}
+
+.turbo {
+  flex: 0 0 auto;
+  height: 52px;
+  padding: 0 16px;
+  border: 1px solid #33333f;
+  border-radius: 14px;
+  background: #1e1e26;
+  color: #9a9aa5;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.turbo[aria-pressed='true'] {
+  border-color: #e0b64a;
+  color: #e0b64a;
+}
+
 .flip {
+  flex: 1;
   height: 52px;
   border: 0;
   border-radius: 14px;

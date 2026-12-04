@@ -485,6 +485,90 @@ describe('client rounds', () => {
     expect(sentOfType(socket, 'ack_round')).toHaveLength(0);
   });
 
+  it('skips the playback and acknowledges the Round once', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.presented).toEqual([ROUND]);
+
+    client.skipRound();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.skipped).toBe(1);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(1);
+
+    // The skip changes the playback, never what the server decided.
+    expect(presenter.skippedRounds).toEqual([ROUND]);
+    expect(client.snapshot.round.round).toEqual(ROUND);
+  });
+
+  it('skips the playback that is still waiting for the Reply', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    client.skipRound();
+
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.skipped).toBe(1);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(1);
+    expect(presenter.skippedRounds).toEqual([ROUND]);
+    expect(client.snapshot.round.round).toEqual(ROUND);
+  });
+
+  it('ignores a skip when no playback is running', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.skipRound();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.skipped).toBe(0);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(0);
+  });
+
+  it('drops a skip when the Round never arrives', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    client.skipRound();
+
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'error',
+      code: 'INTERNAL',
+      message: 'simulated failure',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The next Round is played back in full: the skip was for a Round that never came.
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round').at(-1)?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.skipped).toBe(0);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(0);
+  });
+
   it('keeps the Quote when the server refuses, and spends it when it decides', async () => {
     const { client, sockets } = await ready();
     const socket = sockets[0];

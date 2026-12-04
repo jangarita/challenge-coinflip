@@ -26,6 +26,8 @@ export type RoundPresenter<C extends GameContract> = {
   present(round: C['Round'], quotedMultiplier: number | null): Promise<void>;
   /** The Round never arrived: bring the coin back without landing on anything. */
   recall(): void;
+  /** The player skipped the playback: it ends now, on the same Round. */
+  skip(round: C['Round']): void;
 };
 
 /** What the player pressed Flip with. */
@@ -52,6 +54,8 @@ export class RoundMachine<C extends GameContract> {
 
   private readonly options: RoundMachineOptions<C>;
   private state: RoundState<C> = { phase: 'idle', round: null };
+  /** The player skipped while the Round was still on its way. */
+  private skipRequested = false;
 
   constructor(options: RoundMachineOptions<C>) {
     this.options = options;
@@ -78,6 +82,25 @@ export class RoundMachine<C extends GameContract> {
     return true;
   }
 
+  /**
+   * The player tapped the stage: the playback in progress ends as soon as it can.
+   *
+   * It ends on the Round the server decided: the skip changes the duration, never the
+   * outcome, and the Round is acknowledged as soon as the playback is over.
+   */
+  skip(): void {
+    if (this.state.phase === 'requesting') {
+      // The coin is in the air and the server has not answered: the playback ends the
+      // moment the Round arrives.
+      this.skipRequested = true;
+      return;
+    }
+
+    if (this.state.phase === 'presenting' && this.state.round !== null) {
+      this.options.presenter.skip(this.state.round);
+    }
+  }
+
   private async run(placement: Placement<C>): Promise<void> {
     const { bet, pick, quoteId, quotedMultiplier } = placement;
 
@@ -94,7 +117,13 @@ export class RoundMachine<C extends GameContract> {
     this.patch({ phase: 'presenting', round });
 
     try {
-      await this.options.presenter.present(round, quotedMultiplier);
+      const playback = this.options.presenter.present(round, quotedMultiplier);
+      if (this.skipRequested) {
+        // The player tapped while the Round was still on its way.
+        this.skipRequested = false;
+        this.options.presenter.skip(round);
+      }
+      await playback;
     } catch {
       this.fail();
       return;
@@ -122,6 +151,8 @@ export class RoundMachine<C extends GameContract> {
 
   /** Nothing came back: the coin goes back to where it was, and no Ack is sent. */
   private fail(): void {
+    // A Round that never arrived is not played back, so a skip asked for it is dropped.
+    this.skipRequested = false;
     this.options.presenter.recall();
     this.patch({ phase: 'idle', round: null });
   }

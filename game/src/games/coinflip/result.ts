@@ -22,6 +22,8 @@ export class ResultCard {
   private readonly outcome: HTMLElement;
   private readonly payout: HTMLElement;
   private readonly multiplier: HTMLElement;
+  /** Finishes the count-up when the player skips it. */
+  private finishCounting: (() => void) | null = null;
 
   constructor(host: HTMLElement) {
     this.root = document.createElement('div');
@@ -38,8 +40,12 @@ export class ResultCard {
     host.append(this.root);
   }
 
-  /** Shows the Round the server decided, and counts the Payout up on a win. */
-  async show(round: Round, quotedMultiplier: number | null): Promise<void> {
+  /**
+   * Shows the Round the server decided, and counts the Payout up on a win.
+   *
+   * Turbo and the Skip show the Payout at once: the number is the server's either way.
+   */
+  async show(round: Round, quotedMultiplier: number | null, countUp = true): Promise<void> {
     const won = round.result === round.pick;
 
     this.face.textContent = FACE_LABEL[round.result];
@@ -48,16 +54,21 @@ export class ResultCard {
     this.multiplier.textContent = this.multiplierText(round.multiplier, quotedMultiplier);
     this.root.hidden = false;
 
-    if (round.payout > 0) {
+    if (round.payout > 0 && countUp) {
       this.payout.textContent = (0).toFixed(2);
-      await this.countUp(round.payout);
+      await this.runCountUp(round.payout);
     } else {
-      this.payout.textContent = (0).toFixed(2);
+      this.payout.textContent = round.payout.toFixed(2);
     }
   }
 
   hide(): void {
     this.root.hidden = true;
+  }
+
+  /** The player skipped the playback: the count-up ends now. */
+  skip(): void {
+    this.finishCounting?.();
   }
 
   /** The Applied multiplier, and the Quoted one next to it when they differ. */
@@ -69,10 +80,27 @@ export class ResultCard {
     return `${appliedText} · Quoted ${quoted.toFixed(2)}x`;
   }
 
-  private countUp(to: number): Promise<void> {
+  private runCountUp(to: number): Promise<void> {
     return new Promise((resolve) => {
       const startedAt = performance.now();
+      let done = false;
+
+      const finish = (): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        this.payout.textContent = to.toFixed(2);
+        this.finishCounting = null;
+        resolve();
+      };
+
+      this.finishCounting = finish;
+
       const step = (now: number): void => {
+        if (done) {
+          return;
+        }
         const progress = Math.min(1, (now - startedAt) / COUNT_MS);
         const eased = 1 - (1 - progress) * (1 - progress);
         this.payout.textContent = (to * eased).toFixed(2);
@@ -80,8 +108,7 @@ export class ResultCard {
         if (progress < 1) {
           requestAnimationFrame(step);
         } else {
-          this.payout.textContent = to.toFixed(2);
-          resolve();
+          finish();
         }
       };
       requestAnimationFrame(step);

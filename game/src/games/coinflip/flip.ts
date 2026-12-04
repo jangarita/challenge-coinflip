@@ -51,3 +51,13 @@ export function faceAt(angle: number): Pick {
 export function easeInOut(progress: number): number {
   return -(Math.cos(Math.PI * progress) - 1) / 2;
 }
+
+/**
+ * The pose the coin comes to rest on when the player skips the playback.
+ *
+ * It is the Result's pose, chosen from the angle the coin has at that moment, so a skip
+ * lands on the same face a full landing would have landed on.
+ */
+export function skipPose(angle: number, result: Pick): number {
+  return planFlip(angle, result).targetAngle;
+}

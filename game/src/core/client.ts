@@ -142,6 +142,11 @@ export class GameClient<C extends GameContract> {
     });
   }
 
+  /** The player tapped the stage: the playback in progress ends now. */
+  skipRound(): void {
+    this.round.skip();
+  }
+
   private send(message: ClientMessage<C>): Promise<ServerMessage<C>> {
     const transport = this.transport;
     if (transport === null) {
