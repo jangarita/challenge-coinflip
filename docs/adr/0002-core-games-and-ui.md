@@ -17,8 +17,13 @@ The coin flip is the first game, and it is the only one that exists.
 
 - A second game means a folder under `games/` and a new presenter, and nothing else changes in
   the core.
+- Every game owns its composition root: `games/<game>/main.ts` boots the stage, creates the
+  client with its own contract and its own endpoint, and wires the views it needs. A second
+  game adds a folder and a page, and never touches another game's main.
 - The registry was rejected: it is a guess about a second game, and one implementation is not
   enough to design an interface for ten. The seam is one small interface that the game folder
   implements, and the registry can wait until there is a second game to register.
 - The presenter interface is what keeps the game out of the core: the core announces the round
   and the game decides how it looks.
+- Every module that owns behaviour is a class. The only functions are pure helpers and the
+  socket factory, which wraps the platform `WebSocket` and is the seam the tests drive.

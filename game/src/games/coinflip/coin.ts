@@ -7,22 +7,23 @@ import { Application, Container, Graphics } from 'pixi.js';
  * arrives with the round: it has to launch on the Flip and land on the Result the server
  * decided, from whatever angle it was at.
  */
-export function createCoinScene(app: Application): Container {
-  const stage = new Container();
-  app.stage.addChild(stage);
+export class CoinScene extends Container {
+  private readonly placeholder: Graphics;
 
-  const placeholder = new Graphics().circle(0, 0, 80).fill('#e0b64a');
-  stage.addChild(placeholder);
+  constructor(app: Application) {
+    super();
 
-  const center = (): void => {
-    stage.position.set(app.renderer.width / 2, app.renderer.height / 2);
-  };
-  app.renderer.on('resize', center);
-  center();
+    this.placeholder = new Graphics().circle(0, 0, 80).fill('#e0b64a');
+    this.addChild(this.placeholder);
 
-  app.ticker.add(() => {
-    placeholder.rotation += 0.005;
-  });
+    const center = (): void => {
+      this.position.set(app.renderer.width / 2, app.renderer.height / 2);
+    };
+    app.renderer.on('resize', center);
+    center();
 
-  return stage;
+    app.ticker.add(() => {
+      this.placeholder.rotation += 0.005;
+    });
+  }
 }

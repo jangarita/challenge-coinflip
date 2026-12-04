@@ -1,0 +1,75 @@
+import { GameClient, type ClientState } from '../../core/client.ts';
+import { browserSocketFactory } from '../../core/socket.ts';
+import { Stage } from '../../core/stage.ts';
+import { BalanceView } from '../../ui/balance.ts';
+import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
+import { StatusView } from '../../ui/status.ts';
+import { CoinScene } from './coin.ts';
+import type { Contract } from './protocol.ts';
+import '../../style.css';
+
+function gameUrl(): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/games/coinflip`;
+}
+
+function userId(): string {
+  return new URLSearchParams(window.location.search).get('userId') ?? 'player';
+}
+
+/** The milestones the app knows about, plus the two the core reports. */
+function milestones(state: ClientState<Contract>, appMilestones: Milestone[]): Milestone[] {
+  const known: Milestone[] = [...appMilestones];
+  if (state.connection.socket === 'open') {
+    known.push('socket');
+  }
+  if (state.connection.state === 'ready') {
+    known.push('welcome');
+  }
+  return known;
+}
+
+/**
+ * The composition root of the coin flip.
+ *
+ * Every game has its own: it boots the stage, creates the client with its own contract and
+ * its own endpoint, and wires the views it needs. A second game adds a folder like this one
+ * and changes nothing here.
+ */
+async function boot(): Promise<void> {
+  const host = document.querySelector<HTMLElement>('#app');
+  if (!host) {
+    throw new Error('missing #app');
+  }
+
+  const appMilestones: Milestone[] = ['document', 'script'];
+
+  const stage = await Stage.create(host);
+  stage.app.stage.addChild(new CoinScene(stage.app));
+  appMilestones.push('engine');
+
+  const client = new GameClient<Contract>({
+    baseUrl: gameUrl(),
+    sessionKey: 'coinflip.sessionId',
+    socketFactory: browserSocketFactory,
+    storage: window.sessionStorage,
+    userId: userId(),
+  });
+
+  const loading = new LoadingOverlay(host);
+  const balance = new BalanceView(host);
+  const status = new StatusView(host);
+
+  const render = (state: ClientState<Contract>): void => {
+    loading.update(milestones(state, appMilestones));
+    balance.update(state.connection.balance);
+    status.update(state.connection);
+  };
+
+  client.on(render);
+  render(client.snapshot);
+
+  client.connect();
+}
+
+void boot();
