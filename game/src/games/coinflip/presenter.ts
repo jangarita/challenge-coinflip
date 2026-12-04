@@ -1,3 +1,4 @@
+import type { SoundBoard } from '../../core/audio.ts';
 import type { RoundPresenter } from '../../core/round.ts';
 import { Coin } from './coin.ts';
 import type { Playback } from './playback.ts';
@@ -18,23 +19,28 @@ export class CoinFlipPresenter implements RoundPresenter<Contract> {
   private readonly coin: Coin;
   private readonly card: ResultCard;
   private readonly playback: Playback;
+  private readonly sounds: SoundBoard;
   /** True when the player skipped the playback in progress. */
   private skipped = false;
 
-  constructor(coin: Coin, card: ResultCard, playback: Playback) {
+  constructor(coin: Coin, card: ResultCard, playback: Playback, sounds: SoundBoard) {
     this.coin = coin;
     this.card = card;
     this.playback = playback;
+    this.sounds = sounds;
   }
 
   launch(): void {
     this.card.hide();
+    this.sounds.launch();
     this.coin.launch();
   }
 
   async present(round: Round, quotedMultiplier: number | null): Promise<void> {
     this.skipped = false;
     await this.coin.land(round.result);
+    // The coin is at rest: the landing is marked, and the vibration goes with it.
+    this.sounds.land();
     await this.card.show(round, quotedMultiplier, !this.playback.turbo && !this.skipped);
   }
 

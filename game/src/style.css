@@ -297,7 +297,7 @@ body {
   gap: 10px;
 }
 
-.turbo {
+.toggle {
   flex: 0 0 auto;
   height: 52px;
   padding: 0 16px;
@@ -312,7 +312,7 @@ body {
   text-transform: uppercase;
 }
 
-.turbo[aria-pressed='true'] {
+.toggle[aria-pressed='true'] {
   border-color: #e0b64a;
   color: #e0b64a;
 }

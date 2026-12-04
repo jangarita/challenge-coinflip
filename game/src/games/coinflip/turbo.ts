@@ -14,7 +14,7 @@ export class TurboToggle {
     this.playback = playback;
     this.button = document.createElement('button');
     this.button.type = 'button';
-    this.button.className = 'turbo';
+    this.button.className = 'toggle';
     this.button.textContent = 'Turbo';
     this.button.addEventListener('click', () => {
       playback.setTurbo(!playback.turbo);

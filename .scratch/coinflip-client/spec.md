@@ -170,7 +170,7 @@ the game in under five commands, and a short recording from a real phone.
 - The loading bar shows real milestones: document, script, engine ready, Socket open, `welcome`.
   The overlay lifts once the engine is ready and the Socket is open, so First interactive does
   not wait for `welcome`, which the fixture delays by two seconds on some replies.
-- Audio is Web Audio with sounds synthesized at runtime, unlocked on the first pointerup, and
+- Audio is Web Audio with sounds synthesized at runtime, unlocked on the first gesture anywhere, and
   respects the system silent switch. One persisted toggle mutes audio and vibration. The Bet is
   persisted too.
 - The Bet selector is a stepper, quick chips and an editable field, restricted to the integers

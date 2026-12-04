@@ -1,3 +1,4 @@
+import { SoundBoard } from '../../core/audio.ts';
 import { GameClient, type ClientState } from '../../core/client.ts';
 import { browserSocketFactory } from '../../core/socket.ts';
 import { Stage } from '../../core/stage.ts';
@@ -6,6 +7,7 @@ import { BannerView } from '../../ui/banner.ts';
 import { BetView } from '../../ui/bet.ts';
 import { FlipButton } from '../../ui/flip.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
+import { MuteToggle } from '../../ui/mute.ts';
 import { NoticeView } from '../../ui/notice.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
@@ -54,14 +56,21 @@ async function boot(): Promise<void> {
 
   const appMilestones: Milestone[] = ['document', 'script'];
 
+  // The board makes the sounds and the vibration, and it is muted with one toggle.
+  const sounds = new SoundBoard({
+    storage: window.localStorage,
+    // The browser only lets audio play after a gesture: the first tap anywhere unlocks it.
+    gestureTarget: window,
+  });
+
   const stage = await Stage.create(host);
   const playback = new Playback(window.localStorage);
   const coin = new Coin(stage.app, playback);
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
 
-  const card = new ResultCard(host);
-  const presenter = new CoinFlipPresenter(coin, card, playback);
+  const card = new ResultCard(host, sounds);
+  const presenter = new CoinFlipPresenter(coin, card, playback, sounds);
 
   const client = new GameClient<Contract>({
     baseUrl: gameUrl(),
@@ -109,6 +118,7 @@ async function boot(): Promise<void> {
   panel.append(actions);
 
   new TurboToggle(actions, playback);
+  new MuteToggle(actions, sounds);
   const flip = new FlipButton(actions, () => client.placeRound(pick.value));
 
   const render = (state: ClientState<Contract>): void => {

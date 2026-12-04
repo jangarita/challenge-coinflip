@@ -1,3 +1,4 @@
+import type { SoundBoard } from '../../core/audio.ts';
 import { FACE_LABEL, type Round } from './protocol.ts';
 
 /** How long the Payout takes to count up, in milliseconds. */
@@ -15,6 +16,9 @@ function line(className: string): HTMLElement {
  * The card is driven by the playback and not by the state: it appears when the coin comes
  * to rest, and its count-up is part of the presentation, so the Round is acknowledged only
  * once the player has seen the number.
+ *
+ * The card is also what knows whether the Round was won, so it is what makes the sound of
+ * it.
  */
 export class ResultCard {
   private readonly root: HTMLElement;
@@ -22,10 +26,11 @@ export class ResultCard {
   private readonly outcome: HTMLElement;
   private readonly payout: HTMLElement;
   private readonly multiplier: HTMLElement;
+  private readonly sounds: SoundBoard;
   /** Finishes the count-up when the player skips it. */
   private finishCounting: (() => void) | null = null;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, sounds: SoundBoard) {
     this.root = document.createElement('div');
     this.root.className = 'result';
     this.root.hidden = true;
@@ -38,6 +43,7 @@ export class ResultCard {
 
     this.root.append(this.face, this.outcome, this.payout, this.multiplier);
     host.append(this.root);
+    this.sounds = sounds;
   }
 
   /**
@@ -48,6 +54,7 @@ export class ResultCard {
   async show(round: Round, quotedMultiplier: number | null, countUp = true): Promise<void> {
     const won = round.result === round.pick;
 
+    this.sounds.outcome(won);
     this.face.textContent = FACE_LABEL[round.result];
     this.outcome.textContent = won ? 'You won' : 'You lost';
     this.root.dataset['tone'] = won ? 'win' : 'loss';
