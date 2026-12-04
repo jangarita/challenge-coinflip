@@ -94,12 +94,21 @@ export class BetView {
     host.append(root);
   }
 
-  update(bet: number, balance: number | null): void {
+  update(bet: number, balance: number | null, corrected: number | null): void {
     this.bet = bet;
     this.balance = balance;
-    if (document.activeElement !== this.input) {
+
+    const shows = this.input.value.trim() === String(bet);
+    if (!shows && (corrected !== null || document.activeElement !== this.input)) {
+      // The field follows the Bet the client holds. After a refusal it follows it even
+      // when the player has the field focused: the number they typed is not one the
+      // house takes.
       this.input.value = String(bet);
+      if (corrected !== null) {
+        delete this.input.dataset['invalid'];
+      }
     }
+
     this.max.disabled = balance === null;
   }
 

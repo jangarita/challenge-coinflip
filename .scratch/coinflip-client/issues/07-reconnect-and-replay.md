@@ -9,6 +9,7 @@ multiplier, and shows a Banner while it recovers. The shell stays usable while i
 **Status:** ready-for-agent
 
 - [ ] On a socket close or a dead connection the game shows a reconnecting Banner, keeps the shell interactive except for the Flip, and reconnects with the Session id, exponential backoff and jitter.
+- [ ] A request that times out closes the Socket and reconnects as well, so a timeout ends in the connection machine's Recovering state, the way the glossary and the decision log say. Ticket 06 answers the timeout with a Notice and leaves the connection alone until this ticket.
 - [ ] A `welcome` with an Open round plays that Round back with a normal flight and its Applied multiplier, and the Balance is set from `welcome`.
 - [ ] A `welcome` without an Open round returns to Idle with the server's Balance.
 - [ ] Replies whose req id predates the current connection are dropped, and a Round that arrives through `welcome` and through a replayed Reply is played back once.

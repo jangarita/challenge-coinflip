@@ -1,9 +1,9 @@
 # The client state is one nested snapshot
 
-The client keeps one immutable state object with three groups: `connection`, `round` and `quote`.
-The views read it and nothing else. There is no store per concern, no event per field and no
-framework, because the state is small enough to read in one screen and the tests assert on it
-whole.
+The client keeps one immutable state object with four groups: `connection`, `round`, `quote` and
+`notice`. The views read it and nothing else. There is no store per concern, no event per field
+and no framework, because the state is small enough to read in one screen and the tests assert on
+it whole.
 
 The core modules behind it may report their own events: the transport reports the wire and the
 quote store reports the Quote (ADR 0006). The client merges them into the one snapshot, and the

@@ -112,8 +112,12 @@ The playback is done and the **Ack** is in flight.
 The server has answered the **Ack** with the **Balance**; the client is ready for the next **Flip**.
 
 **Recovering**:
-The socket dropped, the page reloaded or a request timed out; the client is reconnecting and rebuilding from `welcome` without inventing anything. An error reply is not a recovery: the client stays connected and returns to **Idle**.
+The socket dropped, the page reloaded or a request timed out; the client is reconnecting and rebuilding from `welcome` without inventing anything. An error reply is not a recovery: the client stays connected and returns to **Idle**. A request that times out says so with a **Notice** first.
 _Avoid_: reconnecting (when you mean the state), offline
+
+**Notice**:
+What the client tells the player when the server refuses a request or stays silent: one message per code, and the way out of it. A Notice never places a **Round** on the player's behalf.
+_Avoid_: error, exception, retry
 
 ## Playback
 

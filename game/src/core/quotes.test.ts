@@ -195,6 +195,31 @@ describe('quote store', () => {
     expect(store.snapshot.quote).toBeNull();
   });
 
+  it('leaves the bet of the player alone when another one is discarded', () => {
+    vi.useFakeTimers();
+    const { store, asked } = setup();
+
+    store.setBet(20);
+    vi.advanceTimersByTime(150);
+    store.accept(quote(20, 1.98, 'q20'));
+
+    // The player moves on while a Round is in flight, and the server spends the Quote
+    // of the Bet they left behind.
+    store.setBet(30);
+    vi.advanceTimersByTime(150);
+    store.accept(quote(30, 2.1, 'q30'));
+    store.discard(20);
+    vi.advanceTimersByTime(150);
+
+    // The Bet the player is looking at keeps its Quote and its refresh.
+    expect(store.snapshot.bet).toBe(30);
+    expect(store.snapshot.quote?.quoteId).toBe('q30');
+    expect(asked).toEqual([20, 30]);
+
+    vi.advanceTimersByTime(25_000);
+    expect(asked).toEqual([20, 30, 30]);
+  });
+
   it('computes the potential payout in whole cents', () => {
     expect(potentialPayoutCents(10, 1.98)).toBe(1980);
     expect(potentialPayoutCents(25, 2)).toBe(5000);

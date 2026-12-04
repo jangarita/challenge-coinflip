@@ -130,6 +130,27 @@ body {
   padding: 0 16px;
 }
 
+.notice {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #33333f;
+  border-radius: 10px;
+  background: #1e1e26;
+  color: #ff9a9a;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice[data-tone='info'] {
+  border-color: #4a3d1a;
+  color: #e0b64a;
+}
+
 .quote {
   display: grid;
   grid-template-areas:

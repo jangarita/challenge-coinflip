@@ -163,8 +163,11 @@ export class QuoteStore {
   discard(bet: number): void {
     this.quotes.delete(bet);
     this.askedAt.delete(bet);
-    this.stopRefresh();
-    this.scheduleRequest(bet);
+    if (bet === this.bet) {
+      // The Bet the player is looking at lost its Quote: a fresh one is asked for.
+      this.stopRefresh();
+      this.scheduleRequest(bet);
+    }
     this.emit();
   }
 

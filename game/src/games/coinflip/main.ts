@@ -5,6 +5,7 @@ import { BalanceView } from '../../ui/balance.ts';
 import { BetView } from '../../ui/bet.ts';
 import { FlipButton } from '../../ui/flip.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
+import { NoticeView } from '../../ui/notice.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
 import { Coin } from './coin.ts';
@@ -78,6 +79,9 @@ async function boot(): Promise<void> {
   panel.className = 'panel';
   host.append(panel);
 
+  // The Notice about a refusal sits above the controls: it is the first thing to read.
+  const notice = new NoticeView(panel);
+
   // A tap on the stage ends the playback in progress. The controls are not the stage.
   host.addEventListener('pointerdown', (event) => {
     if (panel.contains(event.target as Node)) {
@@ -108,7 +112,8 @@ async function boot(): Promise<void> {
     loading.update(milestones(state, appMilestones));
     balance.update(state.connection.balance);
     status.update(state.connection);
-    bet.update(state.quote.bet, state.connection.balance);
+    notice.update(state.notice);
+    bet.update(state.quote.bet, state.connection.balance, state.notice?.correctedBet ?? null);
     quote.update(state.quote);
     flip.update(state.quote.canPlaceRound);
   };

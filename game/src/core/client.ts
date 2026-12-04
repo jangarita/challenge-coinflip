@@ -1,4 +1,5 @@
 import { Emitter } from './emitter.ts';
+import { notice, type Notice, type NoticeCode } from './notice.ts';
 import { clampBet, type ClientMessage, type GameContract, type ServerMessage } from './protocol.ts';
 import { QuoteStore, type QuoteSnapshot } from './quotes.ts';
 import { RoundMachine, type RoundPresenter, type RoundState } from './round.ts';
@@ -22,6 +23,8 @@ export type ClientState<C extends GameContract> = {
     /** True when the player may place a Round: a live Quote for this Bet, and a Balance that covers it. */
     canPlaceRound: boolean;
   };
+  /** What the player reads after the server refused or stayed silent. */
+  notice: Notice | null;
 };
 
 export type StorageLike = {
@@ -79,14 +82,22 @@ export class GameClient<C extends GameContract> {
       send: (message) => this.send(message),
       onBalance: (balance) => this.patchConnection({ balance }),
       onQuoteSpent: (bet) => this.quotes.discard(bet),
+      onNotice: (code, bet) => this.onNotice(code, bet),
     });
     this.state = {
       connection: { socket: 'closed', state: 'idle', sessionId: null, balance: null, error: null },
       round: this.round.snapshot,
       quote: { ...this.quotes.snapshot, canPlaceRound: false },
+      notice: null,
     };
     this.quotes.events.on(() => this.refreshQuote());
-    this.round.events.on((round) => this.patchRound(round));
+    this.round.events.on((round) => {
+      this.patchRound(round);
+      if (round.phase === 'settled') {
+        // The Notice about the last refusal is stale once the Round is over.
+        this.patchNotice(null);
+      }
+    });
     this.quotes.setBet(DEFAULT_BET);
   }
 
@@ -131,6 +142,9 @@ export class GameClient<C extends GameContract> {
     if (!this.state.quote.canPlaceRound || quote === null) {
       return;
     }
+
+    // The Notice about the last refusal is stale once the player tries again.
+    this.patchNotice(null);
 
     // The Quote is spent when the server decides the Round, not now: a refusal leaves it
     // alone, and the player flips again with the same Quote.
@@ -267,6 +281,82 @@ export class GameClient<C extends GameContract> {
     this.requestQuote(bet);
   }
 
+  /**
+   * The server refused, or stayed silent.
+   *
+   * Each code has its own way out, and none of them is a retry: the player presses Flip
+   * again. The Quote survives a refusal, because the server spends it only with a Round.
+   */
+  private onNotice(code: NoticeCode, bet: number): void {
+    if (code === 'QUOTE_EXPIRED') {
+      // The Quote is gone: a fresh one is asked for, and the player flips again.
+      this.quotes.discard(bet);
+      this.patchNotice(notice(code));
+      return;
+    }
+
+    if (code === 'INVALID_BET') {
+      // The Bet goes back inside the range the house takes.
+      this.patchNotice(notice(code, this.correctBet(bet)));
+      return;
+    }
+
+    if (code === 'INSUFFICIENT_BALANCE') {
+      // The Balance on screen may be stale, so the server is asked what it is.
+      this.patchNotice(notice(code));
+      void this.lowerBet(bet);
+      return;
+    }
+
+    this.patchNotice(notice(code));
+  }
+
+  /**
+   * The Bet the client puts back after a refusal.
+   *
+   * The player may have moved to another Bet while the Round was in flight, and that Bet
+   * is theirs: the refusal was about the one they pressed Flip with.
+   */
+  private correctBet(bet: number): number | null {
+    if (this.state.quote.bet !== bet) {
+      return null;
+    }
+    const corrected = clampBet(bet);
+    this.setBet(corrected);
+    return corrected;
+  }
+
+  /** Lowers the Bet to what the Balance covers, with the Balance the server reports. */
+  private async lowerBet(bet: number): Promise<void> {
+    const balance = await this.askBalance();
+    const corrected =
+      balance === null || this.state.quote.bet !== bet
+        ? null
+        : clampBet(Math.min(bet, Math.floor(balance)));
+    if (corrected !== null) {
+      this.setBet(corrected);
+    }
+    this.patchNotice(notice('INSUFFICIENT_BALANCE', corrected));
+  }
+
+  /** What the Balance is, according to the server. Null when it did not answer. */
+  private async askBalance(): Promise<number | null> {
+    if (!this.canAsk()) {
+      return null;
+    }
+    try {
+      const reply = await this.transport?.request({ type: 'get_balance' });
+      if (reply?.type !== 'balance') {
+        return null;
+      }
+      this.patchConnection({ balance: reply.balance });
+      return reply.balance;
+    } catch {
+      // The server did not answer: the Balance on screen stays as it is.
+      return null;
+    }
+  }
+
   private canAsk(): boolean {
     const { socket, state } = this.state.connection;
     return socket === 'open' && state !== 'recovering' && state !== 'terminal';
@@ -282,6 +372,14 @@ export class GameClient<C extends GameContract> {
 
   private patchRound(round: RoundState<C>): void {
     this.state = { ...this.state, round };
+    this.refreshQuote();
+  }
+
+  private patchNotice(next: Notice | null): void {
+    if (this.state.notice === next) {
+      return;
+    }
+    this.state = { ...this.state, notice: next };
     this.refreshQuote();
   }
 
