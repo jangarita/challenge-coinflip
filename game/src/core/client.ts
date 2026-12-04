@@ -10,6 +10,7 @@ import {
   type ServerMessage,
 } from './protocol.ts';
 import { QuoteStore, type QuoteSnapshot } from './quotes.ts';
+import { History } from './history.ts';
 import { Backoff } from './backoff.ts';
 import { RoundMachine, type RoundPresenter, type RoundState } from './round.ts';
 import type { SocketFactory } from './socket.ts';
@@ -34,7 +35,11 @@ export type ClientState<C extends GameContract> = {
   quote: QuoteSnapshot & {
     /** True when the player may place a Round: a live Quote for this Bet, and a Balance that covers it. */
     canPlaceRound: boolean;
+    /** True when the Balance does not cover the Bet: the Flip is dead, and the player is told why. */
+    outOfBalance: boolean;
   };
+  /** The last settled rounds, newest first. The server keeps no history. */
+  history: C['Round'][];
   /** What the player reads after the server refused or stayed silent. */
   notice: Notice | null;
 };
@@ -78,6 +83,7 @@ export class GameClient<C extends GameContract> {
   private readonly options: ClientOptions<C>;
   private readonly quotes: QuoteStore;
   private readonly round: RoundMachine<C>;
+  private readonly history = new History<C['Round']>();
   private readonly backoff: Backoff;
   private state: ClientState<C>;
   private transport: Transport<C> | null = null;
@@ -106,11 +112,16 @@ export class GameClient<C extends GameContract> {
     this.state = {
       connection: { socket: 'closed', state: 'idle', sessionId: null, balance: null, error: null },
       round: this.round.snapshot,
-      quote: { ...this.quotes.snapshot, canPlaceRound: false },
+      quote: { ...this.quotes.snapshot, canPlaceRound: false, outOfBalance: false },
+      history: this.history.snapshot,
       notice: null,
     };
     this.quotes.events.on(() => this.refreshQuote());
     this.round.events.on((round) => {
+      if (round.phase === 'settled' && round.round !== null) {
+        // The server settled the Round, so it joins the history.
+        this.history.add(round.round);
+      }
       this.patchRound(round);
       if (round.phase === 'settled') {
         // The Notice about the last refusal is stale once the Round is over.
@@ -391,7 +402,9 @@ export class GameClient<C extends GameContract> {
       error: null,
     });
     // The Notice survives the recovery: the player still has to know what happened.
-    void this.round.restore(welcome.openRound);
+    // A welcome that starts a new Session says nothing about the Round in flight: that
+    // Session is gone, and its Round died with it.
+    void this.round.restore(welcome.openRound, welcome.resumed ?? true);
   }
 
   private onPush(message: ServerMessage<C>): void {
@@ -533,7 +546,7 @@ export class GameClient<C extends GameContract> {
   }
 
   private patchRound(round: RoundState<C>): void {
-    this.state = { ...this.state, round };
+    this.state = { ...this.state, round, history: this.history.snapshot };
     this.refreshQuote();
   }
 
@@ -552,16 +565,15 @@ export class GameClient<C extends GameContract> {
     const phaseReady = phase === 'idle' || phase === 'settled';
     // The Flip waits for a live Quote and a connection the server is talking on.
     const connectionReady = this.state.connection.state === 'ready';
+    // The Balance does not cover the Bet: the Flip is dead and the player is told why.
+    const outOfBalance = balance !== null && snapshot.bet > balance;
     this.state = {
       ...this.state,
       quote: {
         ...snapshot,
         canPlaceRound:
-          connectionReady &&
-          snapshot.live &&
-          phaseReady &&
-          balance !== null &&
-          snapshot.bet <= balance,
+          connectionReady && snapshot.live && phaseReady && balance !== null && !outOfBalance,
+        outOfBalance,
       },
     };
     this.events.emit(this.state);

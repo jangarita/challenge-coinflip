@@ -6,12 +6,14 @@ import { BalanceView } from '../../ui/balance.ts';
 import { BannerView } from '../../ui/banner.ts';
 import { BetView } from '../../ui/bet.ts';
 import { FlipButton } from '../../ui/flip.ts';
+import { InsufficientBalanceView } from '../../ui/insufficient.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
 import { MuteToggle } from '../../ui/mute.ts';
 import { NoticeView } from '../../ui/notice.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
-import { Coin } from './coin.ts';
+import { Coin, COIN_HEIGHT_RATIO, COIN_RADIUS } from './coin.ts';
+import { HistoryView } from './history.ts';
 import { PickView } from './pick.ts';
 import { Playback } from './playback.ts';
 import { CoinFlipPresenter } from './presenter.ts';
@@ -56,6 +58,26 @@ async function boot(): Promise<void> {
 
   const appMilestones: Milestone[] = ['document', 'script'];
 
+  // The game is the stage and the controls: one screen, and the History comes after it.
+  const game = document.createElement('div');
+  game.className = 'game';
+  host.append(game);
+
+  const stageElement = document.createElement('div');
+  stageElement.className = 'stage';
+  // The Result card sits under the coin, so the page needs to know where the coin rests.
+  stageElement.style.setProperty('--coin-height', `${COIN_HEIGHT_RATIO * 100}%`);
+  stageElement.style.setProperty('--coin-radius', `${COIN_RADIUS}px`);
+  game.append(stageElement);
+
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  game.append(panel);
+
+  const historyElement = document.createElement('section');
+  historyElement.className = 'history';
+  host.append(historyElement);
+
   // The board makes the sounds and the vibration, and it is muted with one toggle.
   const sounds = new SoundBoard({
     storage: window.localStorage,
@@ -63,13 +85,13 @@ async function boot(): Promise<void> {
     gestureTarget: window,
   });
 
-  const stage = await Stage.create(host);
+  const stage = await Stage.create(stageElement);
   const playback = new Playback(window.localStorage);
   const coin = new Coin(stage.app, playback);
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
 
-  const card = new ResultCard(host, sounds);
+  const card = new ResultCard(stageElement, sounds);
   const presenter = new CoinFlipPresenter(coin, card, playback, sounds);
 
   const client = new GameClient<Contract>({
@@ -82,21 +104,27 @@ async function boot(): Promise<void> {
   });
 
   const loading = new LoadingOverlay(host);
-  const balance = new BalanceView(host);
-  const status = new StatusView(host);
+
+  // The Balance and the status float over the game in portrait, and sit at the top of the
+  // controls in landscape.
+  const hudTop = document.createElement('div');
+  hudTop.className = 'hud-top';
+  panel.append(hudTop);
+
+  const balance = new BalanceView(hudTop);
+  const status = new StatusView(hudTop);
   // The banner says the game is recovering: the shell stays usable while it is up.
-  const banner = new BannerView(host);
+  const banner = new BannerView(hudTop);
 
-  const panel = document.createElement('div');
-  panel.className = 'panel';
-  host.append(panel);
-
-  // The Notice about a refusal sits above the controls: it is the first thing to read.
+  // The Balance that does not cover the Bet is said first: it is why the Flip is dead.
+  const insufficient = new InsufficientBalanceView(panel);
+  // The Notice about a refusal sits above the controls too.
   const notice = new NoticeView(panel);
 
   // A tap on the stage ends the playback in progress. The controls are not the stage.
   host.addEventListener('pointerdown', (event) => {
-    if (panel.contains(event.target as Node)) {
+    const target = event.target as Node;
+    if (panel.contains(target) || historyElement.contains(target)) {
       return;
     }
     client.skipRound();
@@ -121,15 +149,19 @@ async function boot(): Promise<void> {
   new MuteToggle(actions, sounds);
   const flip = new FlipButton(actions, () => client.placeRound(pick.value));
 
+  const history = new HistoryView(historyElement);
+
   const render = (state: ClientState<Contract>): void => {
     loading.update(milestones(state, appMilestones));
     balance.update(state.connection.balance);
     status.update(state.connection);
     banner.update(state.connection);
     notice.update(state.notice);
+    insufficient.update(state.quote.outOfBalance, state.connection.balance);
     bet.update(state.quote.bet, state.connection.balance, state.notice?.correctedBet ?? null);
     quote.update(state.quote);
-    flip.update(state.quote.canPlaceRound);
+    flip.update(state.quote.canPlaceRound, state.quote.outOfBalance);
+    history.update(state.history);
   };
 
   client.on(render);

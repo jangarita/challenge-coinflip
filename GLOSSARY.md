@@ -92,6 +92,10 @@ _Avoid_: confirm, settle, close
 An optional offer the server may attach to a **Round**, with its own multiplier.
 _Avoid_: bonus, combo
 
+**History**:
+The last ten **Settled** rounds the client keeps, newest first. The server keeps no history, so the **History** is empty after a reload.
+_Avoid_: log, ledger, record
+
 ## Round lifecycle
 
 The client walks a **Round** through these states, and enters each one only on data the server confirmed.

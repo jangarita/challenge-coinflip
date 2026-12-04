@@ -9,9 +9,12 @@ import { Application } from 'pixi.js';
  */
 export class Stage {
   readonly app: Application;
+  /** The observer that keeps the canvas the size of its box. */
+  private readonly observer: ResizeObserver;
 
-  private constructor(app: Application) {
+  private constructor(app: Application, observer: ResizeObserver) {
     this.app = app;
+    this.observer = observer;
   }
 
   static async create(host: HTMLElement): Promise<Stage> {
@@ -25,6 +28,17 @@ export class Stage {
       antialias: true,
     });
     host.append(app.canvas);
-    return new Stage(app);
+
+    // The canvas follows its box. The engine only hears about the window, and the box
+    // changes without it: a rotation, a Notice that appears, a panel that grows.
+    const observer = new ResizeObserver(() => app.resize());
+    observer.observe(host);
+
+    return new Stage(app, observer);
+  }
+
+  /** The stage goes away with the page. */
+  destroy(): void {
+    this.observer.disconnect();
   }
 }

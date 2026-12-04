@@ -135,19 +135,28 @@ export class RoundMachine<C extends GameContract> {
    * The welcome is the only thing the server guarantees after a drop: the Balance and the
    * Open round. A Round that was already played back in this page load is acknowledged
    * again, not played back again.
+   *
+   * A welcome that starts a new Session says nothing about the Round this client was
+   * playing: that Session is gone, and the Round died with it.
    */
-  async restore(round: C['Round'] | null): Promise<void> {
+  async restore(round: C['Round'] | null, resumed = true): Promise<void> {
     if (round === null) {
       if (this.state.phase === 'requesting') {
         // The Round never arrived: the coin comes back and no Result is shown.
         this.idle();
         return;
       }
-      if (this.state.round !== null) {
-        // The server holds no Open round: it settled the one this client was playing.
-        this.settled.add(this.state.round.id);
-        this.patch({ phase: 'settled', round: this.state.round });
+      if (this.state.round === null) {
+        return;
       }
+      if (!resumed) {
+        // A new Session: the Round this client was playing died with the old one.
+        this.idle();
+        return;
+      }
+      // The server holds no Open round: it settled the one this client was playing.
+      this.settled.add(this.state.round.id);
+      this.patch({ phase: 'settled', round: this.state.round });
       return;
     }
 

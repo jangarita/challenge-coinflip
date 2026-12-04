@@ -4,7 +4,7 @@ import type { Playback } from './playback.ts';
 import type { Pick } from './protocol.ts';
 
 /** The radius of the coin, in pixels. */
-const RADIUS = 76;
+export const COIN_RADIUS = 76;
 
 /** How fast the coin tumbles while it is in the air, in radians per second. */
 const SPIN_RATE = Math.PI * 6;
@@ -34,13 +34,13 @@ const HOVER = 70;
 const RISE_MS = 260;
 
 /** Where the coin sits: in the space the controls leave free, above them. */
-const HEIGHT_RATIO = 0.28;
+export const COIN_HEIGHT_RATIO = 0.42;
 
 function coinFace(label: string): Container {
   const root = new Container();
 
-  const disc = new Graphics().circle(0, 0, RADIUS).fill('#e0b64a');
-  const rim = new Graphics().circle(0, 0, RADIUS - 9).stroke({ width: 5, color: '#a8813a' });
+  const disc = new Graphics().circle(0, 0, COIN_RADIUS).fill('#e0b64a');
+  const rim = new Graphics().circle(0, 0, COIN_RADIUS - 9).stroke({ width: 5, color: '#a8813a' });
   const text = new Text({
     text: label,
     style: {
@@ -109,7 +109,7 @@ export class Coin extends Container {
     this.playback = playback;
 
     const center = (): void => {
-      this.position.set(app.renderer.width / 2, app.renderer.height * HEIGHT_RATIO);
+      this.position.set(app.renderer.width / 2, app.renderer.height * COIN_HEIGHT_RATIO);
     };
     app.renderer.on('resize', center);
     center();

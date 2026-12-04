@@ -107,6 +107,8 @@ const ROUND: TestContract['Round'] = {
   state: 'open',
 };
 
+const SECOND_ROUND: TestContract['Round'] = { ...ROUND, id: 'r2', pick: 'tails', result: 'tails' };
+
 /** A client that is ready to flip: connected, with a live Quote for the Bet. */
 async function ready(): Promise<Harness> {
   vi.useFakeTimers();
@@ -393,6 +395,7 @@ describe('client quotes', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(client.snapshot.quote.canPlaceRound).toBe(true);
+    expect(client.snapshot.quote.outOfBalance).toBe(false);
 
     // A Bet the balance does not cover cannot be flipped, quoted or not.
     client.setBet(500);
@@ -409,6 +412,8 @@ describe('client quotes', () => {
 
     expect(client.snapshot.quote.quote?.quoteId).toBe('q2');
     expect(client.snapshot.quote.canPlaceRound).toBe(false);
+    // The client says why the Flip is dead.
+    expect(client.snapshot.quote.outOfBalance).toBe(true);
   });
 });
 
@@ -619,6 +624,123 @@ describe('client rounds', () => {
 
     vi.advanceTimersByTime(200);
     expect(quoteRequests(socket)).toEqual([10, 10]);
+  });
+});
+
+describe('client history', () => {
+  /** The quotes the test hands out, so every one of them is a new id. */
+  let quotes = 1;
+
+  /** Makes sure the client holds a live Quote, so the Flip is alive. */
+  async function liveQuote(harness: Harness): Promise<void> {
+    if (harness.client.snapshot.quote.live) {
+      return;
+    }
+    const socket = harness.sockets[0];
+    vi.advanceTimersByTime(200);
+    quotes += 1;
+    socket?.receive({
+      reqId: quoteRequestFor(socket, 10)?.['reqId'],
+      type: 'quote',
+      quoteId: `q${quotes}`,
+      bet: 10,
+      multiplier: 1.98,
+      expiresAt: '2026-01-01T00:00:00.000Z',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  /** Places a Round, plays it back and lets the server settle it. */
+  async function settle(harness: Harness, round: TestContract['Round']): Promise<void> {
+    const socket = harness.sockets[0];
+    await liveQuote(harness);
+    harness.client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round').at(-1)?.['reqId'],
+      type: 'round',
+      round,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    harness.presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+    socket?.receive({
+      reqId: sentOfType(socket, 'ack_round').at(-1)?.['reqId'],
+      type: 'acked',
+      roundId: round.id,
+      balance: 1048,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  it('starts with an empty history', () => {
+    const { client } = setup();
+
+    expect(client.snapshot.history).toEqual([]);
+  });
+
+  it('keeps a settled round, newest first', async () => {
+    const harness = await ready();
+
+    await settle(harness, ROUND);
+    await settle(harness, SECOND_ROUND);
+
+    expect(harness.client.snapshot.history.map((round) => round.id)).toEqual(['r2', 'r1']);
+  });
+
+  it('keeps no round the server never settled', async () => {
+    const harness = await ready();
+    const socket = harness.sockets[0];
+
+    harness.client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round').at(-1)?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    harness.presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The Ack never comes: the server did not settle the Round, so it is not history.
+    socket?.close(1011, 'simulated drop');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.client.snapshot.history).toEqual([]);
+  });
+
+  it('keeps no round from a Session that is gone', async () => {
+    const harness = await ready();
+    const socket = harness.sockets[0];
+
+    harness.client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round').at(-1)?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    harness.presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The Session expired while the client was away: the reconnect gets a new one.
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = harness.sockets[1];
+    again?.open();
+    again?.receive({
+      reqId: sentOfType(again, 'hello').at(-1)?.['reqId'],
+      type: 'welcome',
+      sessionId: 'session-2',
+      gameId: 'test',
+      userId: 'tester',
+      balance: 1000,
+      openRound: null,
+      resumed: false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The Round died with the Session that held it: it is not history.
+    expect(harness.client.snapshot.history).toEqual([]);
   });
 });
 

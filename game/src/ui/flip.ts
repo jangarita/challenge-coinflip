@@ -4,6 +4,9 @@
  * It says whether the player may place a Round: a live Quote for the current Bet, and a
  * Balance that covers it. The Round itself is placed by the client, and the Pick comes
  * with it.
+ *
+ * A disabled button says nothing on its own, so when the Balance does not cover the Bet
+ * the button says that instead of "Flip".
  */
 export class FlipButton {
   private readonly button: HTMLButtonElement;
@@ -18,7 +21,13 @@ export class FlipButton {
     host.append(this.button);
   }
 
-  update(canPlaceRound: boolean): void {
+  update(canPlaceRound: boolean, outOfBalance: boolean): void {
     this.button.disabled = !canPlaceRound;
+    this.button.textContent = outOfBalance ? 'Balance too low' : 'Flip';
+    if (outOfBalance) {
+      this.button.dataset['blocked'] = 'true';
+    } else {
+      delete this.button.dataset['blocked'];
+    }
   }
 }
