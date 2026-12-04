@@ -23,6 +23,25 @@ export type TransportOptions = {
 const DEFAULT_PING_INTERVAL_MS = 5_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
 
+/** Why a request never got its reply. */
+export type TransportFailure = 'timeout' | 'closed';
+
+/**
+ * The failure of one request.
+ *
+ * A silence and a lost Socket are different things, and the client treats them differently:
+ * a silence closes the Socket and reconnects, a lost Socket is already reconnecting.
+ */
+export class TransportError extends Error {
+  constructor(
+    readonly failure: TransportFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'TransportError';
+  }
+}
+
 type Pending<C extends GameContract> = {
   resolve: (message: ServerMessage<C>) => void;
   reject: (error: Error) => void;
@@ -75,7 +94,7 @@ export class Transport<C extends GameContract> {
     return new Promise<ServerMessage<C>>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(reqId);
-        reject(new Error(`no reply for ${message.type}`));
+        reject(new TransportError('timeout', `no reply for ${message.type}`));
       }, timeout);
 
       this.pending.set(reqId, { resolve, reject, timer });
@@ -85,7 +104,7 @@ export class Transport<C extends GameContract> {
 
   close(): void {
     this.stopPinging();
-    this.failPending(new Error('socket closed'));
+    this.failPending(new TransportError('closed', 'socket closed'));
     this.socket?.close();
     this.socket = null;
   }
@@ -140,7 +159,7 @@ export class Transport<C extends GameContract> {
 
   private handleClose(code: number, reason: string): void {
     this.stopPinging();
-    this.failPending(new Error('socket closed'));
+    this.failPending(new TransportError('closed', 'socket closed'));
     this.events.emit({ type: 'closed', code, reason });
   }
 
@@ -158,6 +177,8 @@ export class Transport<C extends GameContract> {
       if (this.outstandingPings.size > 0) {
         this.missedPings += 1;
         if (this.missedPings >= 2) {
+          // The connection is dead: the pings stop, and the client reconnects.
+          this.stopPinging();
           this.events.emit({ type: 'dead', reason: 'no pong' });
           return;
         }

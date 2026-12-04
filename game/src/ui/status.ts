@@ -1,6 +1,7 @@
 import type { Connection } from '../core/client.ts';
 
-const LABEL: Record<Connection['state'], string> = {
+/** What the player reads for each state of the connection. */
+export const CONNECTION_LABEL: Record<Connection['state'], string> = {
   idle: 'Starting',
   connecting: 'Connecting…',
   ready: 'Connected',
@@ -18,7 +19,9 @@ export class StatusView {
   }
 
   update(connection: Connection): void {
-    this.root.textContent = connection.error ?? LABEL[connection.state];
+    // The Banner says the game is recovering: the status line steps aside.
+    this.root.hidden = connection.state === 'recovering';
+    this.root.textContent = connection.error ?? CONNECTION_LABEL[connection.state];
     this.root.dataset['tone'] = connection.error ? 'error' : connection.state;
   }
 }

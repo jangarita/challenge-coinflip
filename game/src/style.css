@@ -73,8 +73,20 @@ body {
   color: #ff7a7a;
 }
 
-.status[data-tone='recovering'] {
-  color: #ffd479;
+.banner {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 40px);
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px solid #4a3d1a;
+  border-radius: 999px;
+  background: rgba(30, 30, 38, 0.92);
+  color: #e0b64a;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
 
 .loading {

@@ -9,6 +9,11 @@
 export type ErrorCode =
   'INVALID_BET' | 'QUOTE_EXPIRED' | 'ROUND_OPEN' | 'INSUFFICIENT_BALANCE' | 'INTERNAL';
 
+/** The close codes the house uses. */
+export const CLOSE_MISSING_USER = 4001;
+export const CLOSE_UNKNOWN_GAME = 4004;
+export const CLOSE_SESSION_REPLACED = 4009;
+
 /** The Bet range the house accepts. */
 export const BET_MIN = 1;
 export const BET_MAX = 5000;

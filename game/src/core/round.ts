@@ -16,6 +16,7 @@
 import { Emitter } from './emitter.ts';
 import type { NoticeCode } from './notice.ts';
 import type { ClientMessage, GameContract, ServerMessage } from './protocol.ts';
+import { TransportError, type TransportFailure } from './transport.ts';
 
 export type RoundPhase = 'idle' | 'requesting' | 'presenting' | 'acknowledging' | 'settled';
 
@@ -57,6 +58,9 @@ export type RoundMachineOptions<C extends GameContract> = {
   onNotice: (code: NoticeCode, bet: number) => void;
 };
 
+/** What one request answered: a reply, or the reason it never came. */
+type Answer<C extends GameContract> = { reply: ServerMessage<C> } | { failure: TransportFailure };
+
 export class RoundMachine<C extends GameContract> {
   readonly events = new Emitter<RoundState<C>>();
 
@@ -64,6 +68,12 @@ export class RoundMachine<C extends GameContract> {
   private state: RoundState<C> = { phase: 'idle', round: null };
   /** The player skipped while the Round was still on its way. */
   private skipRequested = false;
+  /** The Rounds played back in this page load, by id. A Round is played back once. */
+  private readonly presented = new Set<string>();
+  /** The Rounds the server settled, by id. */
+  private readonly settled = new Set<string>();
+  /** The Rounds with an Ack on its way, by id. */
+  private readonly acking = new Map<string, symbol>();
 
   constructor(options: RoundMachineOptions<C>) {
     this.options = options;
@@ -109,16 +119,63 @@ export class RoundMachine<C extends GameContract> {
     }
   }
 
+  /**
+   * The connection is gone: the requests on it will never be answered.
+   *
+   * The Acks on their way are void, and the welcome that comes with the next Socket says
+   * what is really open.
+   */
+  connectionLost(): void {
+    this.acking.clear();
+  }
+
+  /**
+   * The client is back and the server says what the Session holds.
+   *
+   * The welcome is the only thing the server guarantees after a drop: the Balance and the
+   * Open round. A Round that was already played back in this page load is acknowledged
+   * again, not played back again.
+   */
+  async restore(round: C['Round'] | null): Promise<void> {
+    if (round === null) {
+      if (this.state.phase === 'requesting') {
+        // The Round never arrived: the coin comes back and no Result is shown.
+        this.idle();
+        return;
+      }
+      if (this.state.round !== null) {
+        // The server holds no Open round: it settled the one this client was playing.
+        this.settled.add(this.state.round.id);
+        this.patch({ phase: 'settled', round: this.state.round });
+      }
+      return;
+    }
+
+    await this.present(round, null);
+  }
+
   private async run(placement: Placement<C>): Promise<void> {
     const { bet, pick, quoteId, quotedMultiplier } = placement;
 
-    const reply = await this.ask({ type: 'place_round', bet, pick, quoteId });
+    const answer = await this.ask({ type: 'place_round', bet, pick, quoteId });
 
-    if (reply === null) {
-      // The server did not answer: the coin comes back and no Result is invented.
-      this.refuse('TIMEOUT', bet);
+    if (this.state.phase !== 'requesting') {
+      // The client recovered while the request was on its way: the welcome owns the Round.
       return;
     }
+
+    if ('failure' in answer) {
+      if (answer.failure === 'timeout') {
+        // The server stayed silent: the player is told, and the client reconnects.
+        this.refuse('TIMEOUT', bet);
+        return;
+      }
+      // The Socket is gone: the welcome brings the Round back.
+      this.idle();
+      return;
+    }
+
+    const reply = answer.reply;
 
     if (reply.type === 'error') {
       if (reply.code === 'ROUND_OPEN') {
@@ -144,18 +201,27 @@ export class RoundMachine<C extends GameContract> {
 
   /** A Round is already open on the server: it is requested and played back. */
   private async playOpenRound(): Promise<void> {
-    const reply = await this.ask({ type: 'get_open_round' });
-    if (reply?.type !== 'open_round' || reply.round === null) {
+    const answer = await this.ask({ type: 'get_open_round' });
+    if ('failure' in answer || answer.reply.type !== 'open_round' || answer.reply.round === null) {
       // The server said a Round was open and then said none was: there is nothing to play.
       this.idle();
       return;
     }
     // This client never quoted that Round, so there is no Quoted multiplier to show.
-    await this.present(reply.round, null);
+    await this.present(answer.reply.round, null);
   }
 
   /** Plays the Round the server decided, and settles it. */
   private async present(round: C['Round'], quotedMultiplier: number | null): Promise<void> {
+    if (this.presented.has(round.id)) {
+      // The Round was played back in this page load: it is acknowledged again, not played
+      // back again. The Ack waits for the playback, if it is still running.
+      if (!this.isPlaying(round)) {
+        await this.acknowledge(round);
+      }
+      return;
+    }
+    this.presented.add(round.id);
     this.patch({ phase: 'presenting', round });
 
     try {
@@ -171,25 +237,62 @@ export class RoundMachine<C extends GameContract> {
       return;
     }
 
+    if (this.settled.has(round.id)) {
+      // The server settled it while it was played back.
+      this.patch({ phase: 'settled', round });
+      return;
+    }
+
     this.patch({ phase: 'acknowledging', round });
-    const acked = await this.ask({ type: 'ack_round', roundId: round.id });
-    if (acked?.type !== 'acked') {
+    await this.acknowledge(round);
+  }
+
+  /**
+   * Tells the server the Round was played back.
+   *
+   * The server credits the Payout on it and closes the Round. A Round is never
+   * acknowledged twice at the same time: the server answers a second Ack with an error.
+   */
+  private async acknowledge(round: C['Round']): Promise<void> {
+    if (this.settled.has(round.id) || this.acking.has(round.id)) {
+      // The Round is settled, or an Ack for it is already on its way.
+      return;
+    }
+    const token = Symbol(round.id);
+    this.acking.set(round.id, token);
+
+    const answer = await this.ask({ type: 'ack_round', roundId: round.id });
+
+    if (this.acking.get(round.id) !== token) {
+      // Another Ack for this Round took over: it owns the state now.
+      return;
+    }
+    this.acking.delete(round.id);
+
+    if ('failure' in answer || answer.reply.type !== 'acked') {
       // The Round was played back; settling it is the server's business, and the
       // reconnect finds it again. The machine goes back to Idle.
       this.idle();
       return;
     }
 
-    this.options.onBalance(acked.balance);
+    this.settled.add(round.id);
+    this.options.onBalance(answer.reply.balance);
     this.patch({ phase: 'settled', round });
   }
 
-  /** One request, or nothing when the server did not answer. */
-  private async ask(message: ClientMessage<C>): Promise<ServerMessage<C> | null> {
+  /** True when the playback of this Round is still running. */
+  private isPlaying(round: C['Round']): boolean {
+    return this.state.phase === 'presenting' && this.state.round?.id === round.id;
+  }
+
+  /** One request, or the reason it never came. */
+  private async ask(message: ClientMessage<C>): Promise<Answer<C>> {
     try {
-      return await this.options.send(message);
-    } catch {
-      return null;
+      return { reply: await this.options.send(message) };
+    } catch (error) {
+      // A silence and a lost Socket are different things: only a silence is a Notice.
+      return { failure: error instanceof TransportError ? error.failure : 'closed' };
     }
   }
 

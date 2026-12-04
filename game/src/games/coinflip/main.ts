@@ -2,6 +2,7 @@ import { GameClient, type ClientState } from '../../core/client.ts';
 import { browserSocketFactory } from '../../core/socket.ts';
 import { Stage } from '../../core/stage.ts';
 import { BalanceView } from '../../ui/balance.ts';
+import { BannerView } from '../../ui/banner.ts';
 import { BetView } from '../../ui/bet.ts';
 import { FlipButton } from '../../ui/flip.ts';
 import { LoadingOverlay, type Milestone } from '../../ui/loading.ts';
@@ -74,6 +75,8 @@ async function boot(): Promise<void> {
   const loading = new LoadingOverlay(host);
   const balance = new BalanceView(host);
   const status = new StatusView(host);
+  // The banner says the game is recovering: the shell stays usable while it is up.
+  const banner = new BannerView(host);
 
   const panel = document.createElement('div');
   panel.className = 'panel';
@@ -112,6 +115,7 @@ async function boot(): Promise<void> {
     loading.update(milestones(state, appMilestones));
     balance.update(state.connection.balance);
     status.update(state.connection);
+    banner.update(state.connection);
     notice.update(state.notice);
     bet.update(state.quote.bet, state.connection.balance, state.notice?.correctedBet ?? null);
     quote.update(state.quote);

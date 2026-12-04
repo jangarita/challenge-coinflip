@@ -119,6 +119,10 @@ _Avoid_: reconnecting (when you mean the state), offline
 What the client tells the player when the server refuses a request or stays silent: one message per code, and the way out of it. A Notice never places a **Round** on the player's behalf.
 _Avoid_: error, exception, retry
 
+**Banner**:
+What the client shows while it is **Recovering**: the game is coming back, and the shell is still usable while it does.
+_Avoid_: notice (when you mean the connection), status
+
 ## Playback
 
 **Turbo**:

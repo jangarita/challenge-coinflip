@@ -1,12 +1,24 @@
 import { Emitter } from './emitter.ts';
 import { notice, type Notice, type NoticeCode } from './notice.ts';
-import { clampBet, type ClientMessage, type GameContract, type ServerMessage } from './protocol.ts';
+import {
+  clampBet,
+  CLOSE_MISSING_USER,
+  CLOSE_SESSION_REPLACED,
+  CLOSE_UNKNOWN_GAME,
+  type ClientMessage,
+  type GameContract,
+  type ServerMessage,
+} from './protocol.ts';
 import { QuoteStore, type QuoteSnapshot } from './quotes.ts';
+import { Backoff } from './backoff.ts';
 import { RoundMachine, type RoundPresenter, type RoundState } from './round.ts';
 import type { SocketFactory } from './socket.ts';
-import { Transport, type TransportEvent } from './transport.ts';
+import { Transport, TransportError, type TransportEvent } from './transport.ts';
 
 export type ConnectionState = 'idle' | 'connecting' | 'ready' | 'recovering' | 'terminal';
+
+/** What the player reads when the Session moved to another tab. */
+const SESSION_MOVED = 'This session moved to another tab.';
 
 export type Connection = {
   socket: 'closed' | 'open';
@@ -45,6 +57,8 @@ export type ClientOptions<C extends GameContract> = {
   clientVersion?: string;
   pingIntervalMs?: number;
   requestTimeoutMs?: number;
+  /** The wait between connection attempts. Tests use it to stay deterministic. */
+  backoff?: Backoff;
   /** The clock the Quote lifetime is measured against. */
   now?: () => number;
 };
@@ -64,12 +78,17 @@ export class GameClient<C extends GameContract> {
   private readonly options: ClientOptions<C>;
   private readonly quotes: QuoteStore;
   private readonly round: RoundMachine<C>;
+  private readonly backoff: Backoff;
   private state: ClientState<C>;
   private transport: Transport<C> | null = null;
   private queuedBet: number | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True when the client was closed on purpose: no attempt follows. */
+  private stopped = false;
 
   constructor(options: ClientOptions<C>) {
     this.options = options;
+    this.backoff = options.backoff ?? new Backoff();
     this.quotes = new QuoteStore(
       {
         now: options.now ?? (() => Date.now()),
@@ -109,22 +128,26 @@ export class GameClient<C extends GameContract> {
     return this.events.on(listener);
   }
 
+  /**
+   * Opens the Socket and says hello.
+   *
+   * The Session id goes with it, so the server hands the same Session back: a reload or a
+   * drop resumes the Round the server already decided.
+   */
   connect(): void {
-    const transport = new Transport<C>({
-      url: this.buildUrl(),
-      socketFactory: this.options.socketFactory,
-      pingIntervalMs: this.options.pingIntervalMs,
-      requestTimeoutMs: this.options.requestTimeoutMs,
-    });
-
-    this.transport = transport;
-    transport.events.on((event) => this.onTransportEvent(event));
-    transport.open();
-    this.patchConnection({ state: 'connecting' });
+    this.stopped = false;
+    this.cancelReconnect();
+    this.backoff.reset();
+    this.patchConnecting();
+    this.openSocket();
   }
 
   close(): void {
-    this.transport?.close();
+    this.stopped = true;
+    this.cancelReconnect();
+    const transport = this.transport;
+    this.transport = null;
+    transport?.close();
   }
 
   /** The player changed the Bet. */
@@ -166,7 +189,102 @@ export class GameClient<C extends GameContract> {
     if (transport === null) {
       return Promise.reject(new Error('no socket'));
     }
-    return transport.request(message);
+    return this.ask(transport, message);
+  }
+
+  /**
+   * One request.
+   *
+   * A request that gets no answer in time is a dead connection, not a slow one: the Socket
+   * is closed and the client reconnects. No request is ever resent.
+   */
+  private ask(transport: Transport<C>, message: ClientMessage<C>): Promise<ServerMessage<C>> {
+    return transport.request(message).catch((error: unknown) => {
+      if (error instanceof TransportError && error.failure === 'timeout') {
+        this.beginRecovery();
+      }
+      throw error;
+    });
+  }
+
+  private openSocket(): void {
+    const transport = new Transport<C>({
+      url: this.buildUrl(),
+      socketFactory: this.options.socketFactory,
+      pingIntervalMs: this.options.pingIntervalMs,
+      requestTimeoutMs: this.options.requestTimeoutMs,
+    });
+
+    this.transport = transport;
+    transport.events.on((event) => {
+      // A Socket the client abandoned does not speak for the current one.
+      if (transport !== this.transport) {
+        return;
+      }
+      this.onTransportEvent(event);
+    });
+    transport.open();
+  }
+
+  /**
+   * The first connection says it is connecting; a recovery keeps saying it is recovering.
+   *
+   * The player is not waiting for a first Socket, they are waiting for the game to come
+   * back, and the two are told apart.
+   */
+  private patchConnecting(): void {
+    if (this.state.connection.state !== 'recovering') {
+      this.patchConnection({ state: 'connecting' });
+    }
+  }
+
+  /**
+   * The Socket is gone: the client says it is recovering and tries again.
+   *
+   * Nothing is resent. The Session outlives the Socket, and the welcome that comes with the
+   * next one is what rebuilds the state.
+   */
+  private beginRecovery(): void {
+    if (this.stopped || this.state.connection.state === 'terminal') {
+      return;
+    }
+
+    this.patchConnection({ socket: 'closed', state: 'recovering', error: null });
+    // No Quote from before the drop can be trusted: the multiplier may have moved.
+    this.quotes.clear();
+    // The requests on the dead Socket are void: the welcome says what is really open.
+    this.round.connectionLost();
+
+    const transport = this.transport;
+    this.transport = null;
+    transport?.close();
+
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    this.cancelReconnect();
+    const delay = this.backoff.next();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.stopped) {
+        return;
+      }
+      this.openSocket();
+    }, delay);
+  }
+
+  private cancelReconnect(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  /** The game ends here: the server will not talk to this client again. */
+  private terminate(message: string): void {
+    this.cancelReconnect();
+    this.patchConnection({ socket: 'closed', state: 'terminal', error: message });
   }
 
   private buildUrl(): string {
@@ -184,7 +302,7 @@ export class GameClient<C extends GameContract> {
   private onTransportEvent(event: TransportEvent<C>): void {
     switch (event.type) {
       case 'open':
-        this.patchConnection({ socket: 'open', state: 'connecting' });
+        this.patchConnection({ socket: 'open' });
         void this.handshake();
         this.flushQueuedBet();
         break;
@@ -192,12 +310,10 @@ export class GameClient<C extends GameContract> {
         this.onPush(event.message);
         break;
       case 'dead':
-        this.patchConnection({ state: 'recovering' });
-        this.quotes.clear();
+        this.beginRecovery();
         break;
       case 'closed':
-        this.patchConnection({ socket: 'closed', state: 'recovering' });
-        this.quotes.clear();
+        this.onClose(event.code);
         break;
       case 'error':
         this.patchConnection({ error: event.message });
@@ -205,30 +321,77 @@ export class GameClient<C extends GameContract> {
     }
   }
 
+  /** The Socket closed: some closes end the game, the rest are a drop to recover from. */
+  private onClose(code: number): void {
+    if (code === CLOSE_SESSION_REPLACED) {
+      // Another tab took the Session: the game ends here.
+      this.terminate(SESSION_MOVED);
+      return;
+    }
+    if (code === CLOSE_MISSING_USER) {
+      // The server never got a player id: the configuration is wrong, not the network.
+      this.terminate('The server did not get a player id.');
+      return;
+    }
+    if (code === CLOSE_UNKNOWN_GAME) {
+      // The server does not host this game: the configuration is wrong, not the network.
+      this.terminate('This server does not host this game.');
+      return;
+    }
+    this.beginRecovery();
+  }
+
   private async handshake(): Promise<void> {
+    const transport = this.transport;
+    if (transport === null) {
+      return;
+    }
+
     try {
-      const reply = await this.transport?.request({
+      const reply = await this.ask(transport, {
         type: 'hello',
         clientVersion: this.options.clientVersion ?? 'web',
       });
 
-      if (reply?.type === 'welcome') {
-        this.options.storage?.setItem(this.options.sessionKey, reply.sessionId);
-        this.patchConnection({
-          state: 'ready',
-          sessionId: reply.sessionId,
-          balance: reply.balance,
-          error: null,
-        });
+      if (transport !== this.transport) {
+        // This Socket is gone: the next one says hello again.
         return;
       }
 
-      if (reply?.type === 'error') {
+      if (reply.type === 'welcome') {
+        this.onWelcome(reply);
+        return;
+      }
+
+      if (reply.type === 'error') {
         this.patchConnection({ error: reply.message });
       }
     } catch (error) {
+      if (error instanceof TransportError) {
+        // The Socket died or the server stayed silent: the client is recovering.
+        return;
+      }
       this.patchConnection({ error: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  /**
+   * The server says who the player is, what they have, and what is open.
+   *
+   * The welcome is the only thing the server guarantees after a drop: the Balance and the
+   * Open round. Nothing is resent to get it.
+   */
+  private onWelcome(welcome: Extract<ServerMessage<C>, { type: 'welcome' }>): void {
+    this.options.storage?.setItem(this.options.sessionKey, welcome.sessionId);
+    this.backoff.reset();
+    this.patchConnection({
+      state: 'ready',
+      sessionId: welcome.sessionId,
+      balance: welcome.balance,
+      error: null,
+    });
+    // The Notice survives the recovery: the player still has to know what happened.
+    void this.round.restore(welcome.openRound);
   }
 
   private onPush(message: ServerMessage<C>): void {
@@ -240,10 +403,7 @@ export class GameClient<C extends GameContract> {
         this.quotes.applyPush(message);
         break;
       case 'session_replaced':
-        this.patchConnection({
-          state: 'terminal',
-          error: 'This session moved to another tab.',
-        });
+        this.terminate(SESSION_MOVED);
         break;
       default:
         break;
@@ -251,14 +411,14 @@ export class GameClient<C extends GameContract> {
   }
 
   private requestQuote(bet: number): void {
-    if (!this.canAsk()) {
+    const transport = this.transport;
+    if (transport === null || !this.canAsk()) {
       // The Socket is not up: the Quote is asked as soon as it is.
       this.queuedBet = bet;
       return;
     }
 
-    void this.transport
-      ?.request({ type: 'get_quote', bet })
+    void this.ask(transport, { type: 'get_quote', bet })
       .then((reply) => {
         if (reply.type === 'quote') {
           this.quotes.accept(reply);
@@ -341,12 +501,13 @@ export class GameClient<C extends GameContract> {
 
   /** What the Balance is, according to the server. Null when it did not answer. */
   private async askBalance(): Promise<number | null> {
-    if (!this.canAsk()) {
+    const transport = this.transport;
+    if (transport === null || !this.canAsk()) {
       return null;
     }
     try {
-      const reply = await this.transport?.request({ type: 'get_balance' });
-      if (reply?.type !== 'balance') {
+      const reply = await this.ask(transport, { type: 'get_balance' });
+      if (reply.type !== 'balance') {
         return null;
       }
       this.patchConnection({ balance: reply.balance });
@@ -359,7 +520,8 @@ export class GameClient<C extends GameContract> {
 
   private canAsk(): boolean {
     const { socket, state } = this.state.connection;
-    return socket === 'open' && state !== 'recovering' && state !== 'terminal';
+    // A recovering client may talk on a Socket that is open: the welcome is on its way.
+    return socket === 'open' && state !== 'terminal';
   }
 
   private patchConnection(change: Partial<ClientState<C>['connection']>): void {
@@ -387,12 +549,19 @@ export class GameClient<C extends GameContract> {
     const snapshot = this.quotes.snapshot;
     const balance = this.state.connection.balance;
     const phase = this.state.round.phase;
-    const ready = phase === 'idle' || phase === 'settled';
+    const phaseReady = phase === 'idle' || phase === 'settled';
+    // The Flip waits for a live Quote and a connection the server is talking on.
+    const connectionReady = this.state.connection.state === 'ready';
     this.state = {
       ...this.state,
       quote: {
         ...snapshot,
-        canPlaceRound: snapshot.live && ready && balance !== null && snapshot.bet <= balance,
+        canPlaceRound:
+          connectionReady &&
+          snapshot.live &&
+          phaseReady &&
+          balance !== null &&
+          snapshot.bet <= balance,
       },
     };
     this.events.emit(this.state);

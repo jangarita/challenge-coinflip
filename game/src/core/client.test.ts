@@ -1,10 +1,13 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
+import { Backoff } from './backoff.ts';
 import { GameClient, type ClientState } from './client.ts';
 import { FakePresenter } from './testing/fakePresenter.ts';
 import { FakeSocket } from './testing/fakeSocket.ts';
 import type { TestContract } from './testing/testContract.ts';
 
 const SESSION_KEY = 'test.sessionId';
+/** The wait the client uses between connection attempts: half of its base, with no jitter. */
+const RECONNECT_MS = 500;
 
 type Harness = {
   client: GameClient<TestContract>;
@@ -36,6 +39,7 @@ function setup(): Harness {
       },
     },
     userId: 'tester',
+    backoff: new Backoff({ baseMs: 1000, random: () => 0 }),
   });
 
   client.on((state) => states.push(state));
@@ -64,6 +68,22 @@ function quoteRequestFor(
 /** Every message of one kind the client sent. */
 function sentOfType(socket: FakeSocket | undefined, type: string): Record<string, unknown>[] {
   return (socket?.sentMessages() ?? []).filter((message) => message['type'] === type);
+}
+
+/** The welcome the server answers the hello with. */
+function welcome(
+  socket: FakeSocket | undefined,
+  reply: { balance: number; openRound: TestContract['Round'] | null },
+): void {
+  socket?.receive({
+    reqId: sentOfType(socket, 'hello').at(-1)?.['reqId'],
+    type: 'welcome',
+    sessionId: 'session-1',
+    gameId: 'test',
+    userId: 'tester',
+    balance: reply.balance,
+    openRound: reply.openRound,
+  });
 }
 
 /** The phases the round went through, in order, without the repeats. */
@@ -776,10 +796,9 @@ describe('client refusals', () => {
     expect(presenter.presented).toEqual([]);
     expect(client.snapshot.notice?.code).toBe('TIMEOUT');
 
-    // No Result is shown, the machine is back at Idle, and the connection is untouched.
+    // No Result is shown and the machine is back at Idle.
     expect(client.snapshot.round.round).toBeNull();
     expect(client.snapshot.round.phase).toBe('idle');
-    expect(client.snapshot.connection.state).toBe('ready');
     expect(sentOfType(socket, 'ack_round')).toHaveLength(0);
   });
 
@@ -794,5 +813,319 @@ describe('client refusals', () => {
 
     client.placeRound('heads');
     expect(client.snapshot.notice).toBeNull();
+  });
+});
+
+describe('client recovery', () => {
+  it('reconnects with the session id after the socket drops', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(1011, 'simulated drop');
+
+    expect(client.snapshot.connection.state).toBe('recovering');
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1]?.url).toContain('sessionId=session-1');
+  });
+
+  it('keeps the bet usable while it recovers, and only the Flip waiting', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(1011, 'simulated drop');
+    client.setBet(25);
+
+    expect(client.snapshot.quote.bet).toBe(25);
+    expect(client.snapshot.quote.canPlaceRound).toBe(false);
+  });
+
+  it('never resends a request after a drop', async () => {
+    const { client, sockets } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    // The recovery goes through the welcome, never through a request of its own.
+    expect(sentOfType(again, 'place_round')).toHaveLength(0);
+    expect(sentOfType(again, 'ack_round')).toHaveLength(0);
+  });
+
+  it('asks for a fresh quote after every reconnect', async () => {
+    const { client, sockets } = await ready();
+    const socket = sockets[0];
+    expect(client.snapshot.quote.quote?.quoteId).toBe('q1');
+
+    socket?.close(1011, 'simulated drop');
+
+    // The quote from before the drop is not trustworthy: the multiplier may have moved.
+    expect(client.snapshot.quote.quote).toBeNull();
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    expect(quoteRequests(again)).toEqual([10]);
+  });
+
+  it('keeps saying it is recovering until the welcome comes', async () => {
+    const { client, sockets } = await ready();
+    sockets[0]?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    // The Socket is open, but the game is not back until the welcome says so.
+    expect(client.snapshot.connection.state).toBe('recovering');
+
+    welcome(again, { balance: 1000, openRound: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.snapshot.connection.state).toBe('ready');
+  });
+
+  it('keeps the notice about the refusal while it recovers', async () => {
+    const { client, sockets } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'error',
+      code: 'INSUFFICIENT_BALANCE',
+      message: 'bet 10 exceeds balance 5',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.snapshot.notice?.code).toBe('INSUFFICIENT_BALANCE');
+
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    welcome(again, { balance: 1000, openRound: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The player still has to know what the server refused.
+    expect(client.snapshot.notice?.code).toBe('INSUFFICIENT_BALANCE');
+  });
+
+  it('keeps trying when the socket dies before the welcome', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+
+    // The second Socket dies before the welcome: the client tries again, and it waits
+    // longer, because the connection is not coming back.
+    sockets[1]?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS * 2);
+
+    expect(sockets).toHaveLength(3);
+    expect(client.snapshot.connection.state).toBe('recovering');
+  });
+
+  it('closes the socket and recovers when a quote times out', async () => {
+    const { client, sockets } = await ready();
+
+    client.setBet(25);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(quoteRequests(sockets[0])).toEqual([10, 25]);
+
+    // The server does not answer the Quote: the connection is dead, not slow.
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(client.snapshot.connection.state).toBe('recovering');
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('plays back the open round the welcome carries', async () => {
+    const { client, sockets, presenter } = await ready();
+    sockets[0]?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    welcome(again, { balance: 990, openRound: ROUND });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.snapshot.connection.state).toBe('ready');
+    expect(client.snapshot.connection.balance).toBe(990);
+    expect(presenter.presented).toEqual([ROUND]);
+    // This client never quoted that Round, so there is no Quoted multiplier to show.
+    expect(presenter.quotedMultipliers).toEqual([null]);
+  });
+
+  it('returns to idle when the welcome carries no open round', async () => {
+    const { client, sockets, presenter } = await ready();
+    client.placeRound('heads');
+    sockets[0]?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    welcome(again, { balance: 1000, openRound: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.snapshot.round.phase).toBe('idle');
+    expect(client.snapshot.round.round).toBeNull();
+    expect(client.snapshot.connection.balance).toBe(1000);
+    expect(presenter.presented).toEqual([]);
+  });
+
+  it('drops a reply that predates the current connection', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+    client.placeRound('heads');
+    const stale = sentOfType(socket, 'place_round')[0]?.['reqId'];
+
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    // The server replays the reply it never wrote: it belongs to the dead connection.
+    again?.receive({ reqId: stale, type: 'round', round: ROUND });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.presented).toEqual([]);
+
+    // The welcome carries the Open round: it is played back once.
+    welcome(again, { balance: 990, openRound: ROUND });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(presenter.presented).toEqual([ROUND]);
+  });
+
+  it('acknowledges a round it already played back instead of playing it again', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(presenter.presented).toEqual([ROUND]);
+
+    // The playback ends and the Ack goes out, but the socket drops before the answer.
+    presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sentOfType(socket, 'ack_round')).toHaveLength(1);
+
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    welcome(again, { balance: 990, openRound: ROUND });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The Round was played back in this page load: it is acknowledged again, not played again.
+    expect(presenter.presented).toEqual([ROUND]);
+    expect(sentOfType(again, 'ack_round')).toHaveLength(1);
+  });
+
+  it('waits for the playback to end before it acknowledges the round again', async () => {
+    const { client, sockets, presenter } = await ready();
+    const socket = sockets[0];
+
+    client.placeRound('heads');
+    socket?.receive({
+      reqId: sentOfType(socket, 'place_round')[0]?.['reqId'],
+      type: 'round',
+      round: ROUND,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The socket drops while the coin is still in the air.
+    socket?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    welcome(again, { balance: 990, openRound: ROUND });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The player sees the Result before the Payout is credited.
+    expect(sentOfType(again, 'ack_round')).toHaveLength(0);
+
+    presenter.end();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sentOfType(again, 'ack_round')).toHaveLength(1);
+  });
+
+  it('closes the socket and recovers when a request times out', async () => {
+    const { client, sockets } = await ready();
+
+    client.placeRound('heads');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(client.snapshot.connection.state).toBe('recovering');
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('ends the game when another tab takes the session', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(4009, 'SESSION_REPLACED');
+
+    expect(client.snapshot.connection.state).toBe('terminal');
+
+    // A terminal game does not try again.
+    vi.advanceTimersByTime(RECONNECT_MS);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('shows a configuration error instead of trying again', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(4004, 'UNKNOWN_GAME');
+
+    expect(client.snapshot.connection.state).toBe('terminal');
+    expect(client.snapshot.connection.error).toContain('does not host');
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('shows a configuration error when the server never got a player id', async () => {
+    const { client, sockets } = await ready();
+
+    sockets[0]?.close(4001, 'MISSING_USER');
+
+    expect(client.snapshot.connection.state).toBe('terminal');
+    expect(client.snapshot.connection.error).toContain('player id');
+
+    vi.advanceTimersByTime(RECONNECT_MS);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('ends the game only when the session notice comes from the current socket', async () => {
+    const { client, sockets } = await ready();
+    const stale = sockets[0];
+
+    stale?.close(1011, 'simulated drop');
+    vi.advanceTimersByTime(RECONNECT_MS);
+    const again = sockets[1];
+    again?.open();
+
+    // The abandoned socket speaks up: it does not speak for the current one.
+    stale?.close(4009, 'SESSION_REPLACED');
+    expect(client.snapshot.connection.state).toBe('recovering');
+
+    again?.close(4009, 'SESSION_REPLACED');
+    expect(client.snapshot.connection.state).toBe('terminal');
   });
 });
