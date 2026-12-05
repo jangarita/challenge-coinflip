@@ -1,0 +1,17 @@
+{
+  "seed": "coinflip-integration",
+  "startingBalance": 1000.0,
+  "tiers": [
+    { "upTo": 20, "multiplier": 1.95 },
+    { "upTo": 100, "multiplier": 1.9 },
+    { "upTo": 500, "multiplier": 1.85 },
+    { "upTo": null, "multiplier": 1.8 }
+  ],
+  "faults": {
+    "latency": { "probability": 1, "delayMs": 500 },
+    "internalError": { "probability": 0 },
+    "socketDrop": { "intervalMs": 600000, "jitterMs": 0 },
+    "tierShift": { "probabilityPerMinute": 0, "delta": 0.05 },
+    "duplicate": { "probability": 0 }
+  }
+}
