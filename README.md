@@ -32,7 +32,7 @@ Optional query parameter: `?userId=alice` plays as a different user (defaults to
 
 ## Demo / Phone Recording
 
-> **TODO before final commit:** Link the public URL or short screen recording from a real phone here (e.g. `docs/demo-phone.mp4`).
+The phone recording of the client is in [`docs/demo-phone.mp4`](docs/demo-phone.mp4).
 
 ## Verify & Measure
 
@@ -49,6 +49,7 @@ Other measurement modes (`measure:wire`, `measure:warm`, `measure:faults`) are c
 | File | What's inside |
 | --- | --- |
 | [README.md](README.md) | Client setup, verification commands, and original mock server docs |
+| [docs/demo-phone.mp4](docs/demo-phone.mp4) | The client on a real phone |
 | [DECISIONS.md](DECISIONS.md) | 15 technical decisions, trade-offs, and guided questions |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layering, server boundary, and how a second game reuses `core/` |
 | [AI_LOG.md](AI_LOG.md) | How AI tools were used, including rejected and corrected outputs |
