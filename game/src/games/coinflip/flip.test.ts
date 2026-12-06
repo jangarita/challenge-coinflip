@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOut, faceAt, planFlip, skipPose } from './flip.ts';
+import { easeInOut, faceAt, frameAt, planFlip, skipPose } from './flip.ts';
 import type { Pick } from './protocol.ts';
 
 const RESULTS: Pick[] = ['heads', 'tails'];
@@ -68,5 +68,18 @@ describe('the flip plan', () => {
         expect(poseOf(skipped)).toBeCloseTo(poseOf(landing.targetAngle), 9);
       }
     }
+  });
+});
+
+describe('frameAt', () => {
+  it('maps resting poses and edges to the expected spritesheet frames', () => {
+    expect(frameAt(0)).toBe(0);
+    expect(frameAt(Math.PI * 2)).toBe(0);
+    expect(frameAt(-Math.PI * 2)).toBe(0);
+    expect(frameAt(Math.PI)).toBe(8);
+    expect(frameAt(-Math.PI)).toBe(8);
+    expect(frameAt(Math.PI / 2)).toBe(4);
+    expect(frameAt((Math.PI * 3) / 2)).toBe(4);
+    expect(frameAt(Math.PI * 2 - 0.01)).toBe(0);
   });
 });

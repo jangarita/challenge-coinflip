@@ -1,5 +1,5 @@
-import { Application, Container, Graphics, Text } from 'pixi.js';
-import { easeInOut, faceAt, planFlip, skipPose } from './flip.ts';
+import { Application, Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { easeInOut, faceAt, frameAt, planFlip, skipPose } from './flip.ts';
 import type { Playback } from './playback.ts';
 import type { Pick } from './protocol.ts';
 
@@ -36,24 +36,31 @@ const RISE_MS = 260;
 /** Where the coin sits: in the space the controls leave free, above them. */
 export const COIN_HEIGHT_RATIO = 0.42;
 
-function coinFace(label: string): Container {
-  const root = new Container();
+/** Size of each square frame in the coin spritesheet, in pixels. */
+const FRAME_SIZE = 184;
 
-  const disc = new Graphics().circle(0, 0, COIN_RADIUS).fill('#e0b64a');
-  const rim = new Graphics().circle(0, 0, COIN_RADIUS - 9).stroke({ width: 5, color: '#a8813a' });
-  const text = new Text({
-    text: label,
-    style: {
-      fontFamily: 'Georgia, "Times New Roman", serif',
-      fontSize: 74,
-      fontWeight: '700',
-      fill: '#4a3512',
-    },
-    anchor: 0.5,
-  });
+/** Number of frames in the horizontal coin spritesheet. */
+const FRAME_COUNT = 15;
 
-  root.addChild(disc, rim, text);
-  return root;
+const HEADS_FRAME = 0;
+const TAILS_FRAME = 8;
+
+function sliceFrames(sheet: Texture): Texture[] {
+  return Array.from(
+    { length: FRAME_COUNT },
+    (_, index) =>
+      new Texture({
+        source: sheet.source,
+        frame: new Rectangle(index * FRAME_SIZE, 0, FRAME_SIZE, FRAME_SIZE),
+      }),
+  );
+}
+
+function coinSprite(texture: Texture): Sprite {
+  const sprite = new Sprite(texture);
+  sprite.anchor.set(0.5);
+  sprite.scale.set((COIN_RADIUS * 2) / FRAME_SIZE);
+  return sprite;
 }
 
 /**
@@ -73,8 +80,9 @@ function coinFace(label: string): Container {
  */
 export class Coin extends Container {
   private readonly coin: Container;
-  private readonly heads: Container;
-  private readonly tails: Container;
+  private readonly frames: Texture[];
+  private readonly heads: Sprite;
+  private readonly tails: Sprite;
   private readonly playback: Playback;
 
   private tumble = 0;
@@ -98,12 +106,13 @@ export class Coin extends Container {
   private onLanded: (() => void) | null = null;
   private onRecalled: ((error: Error) => void) | null = null;
 
-  constructor(app: Application, playback: Playback) {
+  constructor(app: Application, playback: Playback, sheet: Texture) {
     super();
 
+    this.frames = sliceFrames(sheet);
     this.coin = new Container();
-    this.heads = coinFace('H');
-    this.tails = coinFace('T');
+    this.heads = coinSprite(this.frames[HEADS_FRAME]!);
+    this.tails = coinSprite(this.frames[TAILS_FRAME]!);
     this.coin.addChild(this.heads, this.tails);
     this.addChild(this.coin);
     this.playback = playback;
@@ -280,21 +289,22 @@ export class Coin extends Container {
   }
 
   private render(): void {
-    const facing = Math.cos(this.tumble);
-    this.coin.scale.y = Math.max(0.04, Math.abs(facing));
-    this.heads.visible = facing >= 0;
-    this.tails.visible = facing < 0;
     this.coin.y = -this.lift;
 
     if (this.crossfadeTo !== null) {
       // Both faces are on screen while the crossfade runs, and the face the server
       // decided is the one that fades in: the coin never shows the other one whole.
+      this.heads.texture = this.frames[HEADS_FRAME]!;
+      this.tails.texture = this.frames[TAILS_FRAME]!;
       this.heads.visible = true;
       this.tails.visible = true;
       this.heads.alpha = this.crossfadeTo === 'heads' ? this.crossfade : 1 - this.crossfade;
       this.tails.alpha = this.crossfadeTo === 'tails' ? this.crossfade : 1 - this.crossfade;
     } else {
+      this.heads.texture = this.frames[frameAt(this.tumble)]!;
+      this.heads.visible = true;
       this.heads.alpha = 1;
+      this.tails.visible = false;
       this.tails.alpha = 1;
     }
   }

@@ -1,3 +1,4 @@
+import { Assets, Texture } from 'pixi.js';
 import { SoundBoard } from '../../core/audio.ts';
 import { GameClient, type ClientState } from '../../core/client.ts';
 import { browserSocketFactory } from '../../core/socket.ts';
@@ -13,6 +14,7 @@ import { NoticeView } from '../../ui/notice.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
 import { Coin, COIN_HEIGHT_RATIO, COIN_RADIUS } from './coin.ts';
+import coinSheetUrl from './assets/coin_spritesheet.webp';
 import { HistoryView } from './history.ts';
 import { PickView } from './pick.ts';
 import { Playback } from './playback.ts';
@@ -85,9 +87,12 @@ async function boot(): Promise<void> {
     gestureTarget: window,
   });
 
-  const stage = await Stage.create(stageElement);
+  const [stage, coinSheet] = await Promise.all([
+    Stage.create(stageElement),
+    Assets.load<Texture>(coinSheetUrl),
+  ]);
   const playback = new Playback(window.localStorage);
-  const coin = new Coin(stage.app, playback);
+  const coin = new Coin(stage.app, playback, coinSheet);
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
 

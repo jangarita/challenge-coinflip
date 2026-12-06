@@ -43,6 +43,19 @@ export function faceAt(angle: number): Pick {
 }
 
 /**
+ * The 16-step rotation cycle across the 15 spritesheet frames: the edge-on frame (4) is
+ * shared between both halves of the turn.
+ */
+const FRAME_CYCLE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 4, 12, 13, 14] as const;
+
+/** The spritesheet frame index for a given tumble angle, in radians. */
+export function frameAt(angle: number): number {
+  const normalized = ((angle % TURN) + TURN) % TURN;
+  const step = Math.round((normalized / TURN) * FRAME_CYCLE.length) % FRAME_CYCLE.length;
+  return FRAME_CYCLE[step]!;
+}
+
+/**
  * The ease the landing uses: it starts slow, ends slow, and never goes backwards.
  *
  * The coin slows down into its landing instead of stopping dead, and the angle it shows on
