@@ -8,9 +8,9 @@ runs out of money is told why the Flip is dead and how to get back in.
 
 **Status:** resolved
 
-- [x] Portrait fits a 390×844 viewport, with the controls reachable with one thumb and without scrolling. The game area is one screen tall and the controls sit at its bottom, in the thumb's reach. Checked in the browser at a 390×844 viewport: the Balance and the status are at the top, the coin is in the stage, the controls are at the bottom, and the page does not scroll to reach them.
-- [x] Landscape and desktop keep the coin, the Bet, the Pick and the Balance visible together. The layout becomes a grid: the stage on one side, the controls and the History in a column on the other. The Balance and the status sit at the top of that column, so the four live together. Checked at a 1440×900 viewport and at a 768×1024 one, which stays in portrait.
-- [x] The history shows the last 10 settled rounds with the Pick, the Result, the Bet, the Applied multiplier and the Payout, below the fold in portrait and in a side panel in landscape. In portrait the History starts below the fold, at the end of the game area, and the page scrolls to it. In landscape it is the lower half of the column next to the stage, and it scrolls on its own.
+- [x] Portrait fits a 390×844 viewport, with the controls reachable with one thumb and without scrolling. The game area is one screen tall and the controls sit at its bottom, in the thumb's reach. Checked in the browser at a 390×844 viewport: the Balance is at the top of the stage, the status is in the topbar, the coin is in the stage, the controls are at the bottom, and the page does not scroll to reach them.
+- [x] Landscape and desktop keep the coin, the Bet, the Pick and the Balance visible together. The layout becomes a grid: the stage on one side, the controls and the History in a column on the other. The Balance sits at the top of the stage and the status in the topbar of the column, so the four live together. Checked at a 1440×900 viewport and at a 768×1024 one, which stays in portrait.
+- [x] The history shows the last 10 settled rounds with the Result, a Win or Loss badge, the Bet, the Applied multiplier and the Payout. It is a drawer opened from a button in the topbar in portrait, and the column next to the stage on a wide screen. The page never scrolls: the game area is exactly one screen tall and the History opens over it on demand. Checked in the browser at a 390×844 viewport and a 1440×900 one.
 - [x] The history is empty after a reload, and the game says so instead of pretending otherwise. The server keeps no history, so the list is empty until a Round settles, and the panel says so: "No settled rounds yet. The server keeps no history, so a reload starts a new one."
 - [x] The layout survives a rotation while a Round is in flight, without losing the Round. Checked in the browser: a Round placed in portrait and resized to landscape while the coin was in the air settled normally, credited the Payout and joined the History. The Round lives in the client's state and not in the layout, and the canvas follows its box through a ResizeObserver, so a rotation moves the coin and nothing else.
 - [x] The Flip says why it is disabled when the Balance does not cover the Bet, and the player is told how to get back into the game: the contract has no top-up, so a new Session is the only way out. The button reads "Balance too low" instead of "Flip", and a line above the controls says what happened and what the way out is.
@@ -67,3 +67,12 @@ The canvas follows its box through a ResizeObserver, because the engine only hea
 window: a Notice that appears, a panel that grows and a rotation all change the size of the
 stage without a window resize, and a coin drawn on a canvas of the wrong size is a coin in
 the wrong place. The coin rests where the stage puts it, and a rotation moves it.
+
+The History moved after the ticket was written. It was below the fold in portrait, with the page
+scrolling to it, and playing it on a phone showed why that was wrong: the page scrolled, and a
+game that scrolls while the player is playing moves the controls out from under the thumb. The
+History is a drawer now, opened from a button in the topbar, and the page never scrolls. On a
+screen with room for it, the same drawer is the column next to the stage. The row shows the
+Result, a Win or Loss badge, the Bet with the Applied multiplier and the Payout; the Pick is
+not on the row, because a Win or Loss badge already says which side was picked. The decision
+log carries the reasoning, and the AI log carries the correction.

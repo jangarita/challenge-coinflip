@@ -1,4 +1,5 @@
 import type { SoundBoard } from '../../core/audio.ts';
+import { formatMoney } from '../../ui/money.ts';
 import { FACE_LABEL, type Round } from './protocol.ts';
 
 /** How long the Payout takes to count up, in milliseconds. */
@@ -35,13 +36,20 @@ export class ResultCard {
     this.root.className = 'result';
     this.root.hidden = true;
 
+    const head = document.createElement('div');
+    head.className = 'result__group';
     this.face = line('result__face');
     this.outcome = line('result__outcome');
     this.outcome.setAttribute('role', 'status');
+    head.append(this.face, this.outcome);
+
+    const body = document.createElement('div');
+    body.className = 'result__group result__group--payout';
     this.payout = line('result__payout');
     this.multiplier = line('result__multiplier');
+    body.append(this.payout, this.multiplier);
 
-    this.root.append(this.face, this.outcome, this.payout, this.multiplier);
+    this.root.append(head, body);
     host.append(this.root);
     this.sounds = sounds;
   }
@@ -56,16 +64,18 @@ export class ResultCard {
 
     this.sounds.outcome(won);
     this.face.textContent = FACE_LABEL[round.result];
-    this.outcome.textContent = won ? 'You won' : 'You lost';
+    this.outcome.textContent = won ? 'Win' : 'Loss';
     this.root.dataset['tone'] = won ? 'win' : 'loss';
     this.multiplier.textContent = this.multiplierText(round.multiplier, quotedMultiplier);
     this.root.hidden = false;
 
-    if (round.payout > 0 && countUp) {
-      this.payout.textContent = (0).toFixed(2);
+    if (won && round.payout > 0 && countUp) {
+      this.payout.textContent = `+${formatMoney(0)}`;
       await this.runCountUp(round.payout);
+    } else if (won) {
+      this.payout.textContent = `+${formatMoney(round.payout)}`;
     } else {
-      this.payout.textContent = round.payout.toFixed(2);
+      this.payout.textContent = `-${formatMoney(round.bet)}`;
     }
   }
 
@@ -80,11 +90,11 @@ export class ResultCard {
 
   /** The Applied multiplier, and the Quoted one next to it when they differ. */
   private multiplierText(applied: number, quoted: number | null): string {
-    const appliedText = `Applied ${applied.toFixed(2)}x`;
+    const appliedText = `${applied.toFixed(2)}x`;
     if (quoted === null || Math.abs(quoted - applied) < 0.005) {
       return appliedText;
     }
-    return `${appliedText} · Quoted ${quoted.toFixed(2)}x`;
+    return `${appliedText} (quoted ${quoted.toFixed(2)}x)`;
   }
 
   private runCountUp(to: number): Promise<void> {
@@ -97,7 +107,7 @@ export class ResultCard {
           return;
         }
         done = true;
-        this.payout.textContent = to.toFixed(2);
+        this.payout.textContent = `+${formatMoney(to)}`;
         this.finishCounting = null;
         resolve();
       };
@@ -110,7 +120,7 @@ export class ResultCard {
         }
         const progress = Math.min(1, (now - startedAt) / COUNT_MS);
         const eased = 1 - (1 - progress) * (1 - progress);
-        this.payout.textContent = (to * eased).toFixed(2);
+        this.payout.textContent = `+${formatMoney(to * eased)}`;
 
         if (progress < 1) {
           requestAnimationFrame(step);

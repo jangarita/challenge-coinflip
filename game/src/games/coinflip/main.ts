@@ -13,7 +13,7 @@ import { MuteToggle } from '../../ui/mute.ts';
 import { NoticeView } from '../../ui/notice.ts';
 import { QuoteView } from '../../ui/quote.ts';
 import { StatusView } from '../../ui/status.ts';
-import { Coin, COIN_HEIGHT_RATIO, COIN_RADIUS } from './coin.ts';
+import { Coin } from './coin.ts';
 import coinSheetUrl from './assets/coin_spritesheet.webp';
 import { HistoryView } from './history.ts';
 import { PickView } from './pick.ts';
@@ -23,6 +23,9 @@ import { ResultCard } from './result.ts';
 import { TurboToggle } from './turbo.ts';
 import type { Contract } from './protocol.ts';
 import '../../style.css';
+
+const HISTORY_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
 
 function gameUrl(): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -60,25 +63,29 @@ async function boot(): Promise<void> {
 
   const appMilestones: Milestone[] = ['document', 'script'];
 
-  // The game is the stage and the controls: one screen, and the History comes after it.
-  const game = document.createElement('div');
-  game.className = 'game';
-  host.append(game);
+  const topbar = document.createElement('header');
+  topbar.className = 'topbar';
 
   const stageElement = document.createElement('div');
   stageElement.className = 'stage';
-  // The Result card sits under the coin, so the page needs to know where the coin rests.
-  stageElement.style.setProperty('--coin-height', `${COIN_HEIGHT_RATIO * 100}%`);
-  stageElement.style.setProperty('--coin-radius', `${COIN_RADIUS}px`);
-  game.append(stageElement);
 
-  const panel = document.createElement('div');
+  const panel = document.createElement('section');
   panel.className = 'panel';
-  game.append(panel);
+
+  const historyBackdrop = document.createElement('div');
+  historyBackdrop.className = 'history-backdrop';
 
   const historyElement = document.createElement('section');
   historyElement.className = 'history';
-  host.append(historyElement);
+  historyElement.setAttribute('aria-label', 'Recent rounds');
+
+  host.append(topbar, stageElement, panel, historyBackdrop, historyElement);
+
+  const brand = document.createElement('div');
+  brand.className = 'brand';
+  brand.innerHTML =
+    '<span class="brand__name">DRAFTEA</span><span class="brand__tag">COIN FLIP</span>';
+  stageElement.append(brand);
 
   // The board makes the sounds and the vibration, and it is muted with one toggle.
   const sounds = new SoundBoard({
@@ -96,6 +103,9 @@ async function boot(): Promise<void> {
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
 
+  const balance = new BalanceView(stageElement);
+  // The banner says the game is recovering: the shell stays usable while it is up.
+  const banner = new BannerView(stageElement);
   const card = new ResultCard(stageElement, sounds);
   const presenter = new CoinFlipPresenter(coin, card, playback, sounds);
 
@@ -110,51 +120,61 @@ async function boot(): Promise<void> {
 
   const loading = new LoadingOverlay(host);
 
-  // The Balance and the status float over the game in portrait, and sit at the top of the
-  // controls in landscape.
-  const hudTop = document.createElement('div');
-  hudTop.className = 'hud-top';
-  panel.append(hudTop);
+  const status = new StatusView(topbar);
+  const topbarActions = document.createElement('div');
+  topbarActions.className = 'topbar__actions';
+  topbar.append(topbarActions);
 
-  const balance = new BalanceView(hudTop);
-  const status = new StatusView(hudTop);
-  // The banner says the game is recovering: the shell stays usable while it is up.
-  const banner = new BannerView(hudTop);
+  let historyOpen = false;
+  const setHistoryOpen = (open: boolean): void => {
+    historyOpen = open;
+    historyElement.classList.toggle('history--open', open);
+    historyBackdrop.classList.toggle('history-backdrop--open', open);
+    historyButton.setAttribute('aria-expanded', String(open));
+  };
+
+  const historyButton = document.createElement('button');
+  historyButton.type = 'button';
+  historyButton.className = 'icon-btn icon-btn--history';
+  historyButton.setAttribute('aria-label', 'Open round history');
+  historyButton.setAttribute('aria-expanded', 'false');
+  historyButton.innerHTML = `${HISTORY_ICON}<span>History</span>`;
+  historyButton.addEventListener('click', () => setHistoryOpen(!historyOpen));
+  topbarActions.append(historyButton);
+
+  new TurboToggle(topbarActions, playback);
+  new MuteToggle(topbarActions, sounds);
+
+  historyBackdrop.addEventListener('click', () => setHistoryOpen(false));
 
   // The Balance that does not cover the Bet is said first: it is why the Flip is dead.
   const insufficient = new InsufficientBalanceView(panel);
   // The Notice about a refusal sits above the controls too.
   const notice = new NoticeView(panel);
 
-  // A tap on the stage ends the playback in progress. The controls are not the stage.
-  host.addEventListener('pointerdown', (event) => {
-    const target = event.target as Node;
-    if (panel.contains(target) || historyElement.contains(target)) {
+  const quote = new QuoteView(panel);
+  const pick = new PickView(panel);
+  const bet = new BetView(panel, (value) => client.setBet(value));
+  const flip = new FlipButton(panel, () => client.placeRound(pick.value));
+
+  const history = new HistoryView(historyElement, () => setHistoryOpen(false));
+
+  // A tap on the stage ends the playback in progress. The controls and drawer are not the stage.
+  stageElement.addEventListener('pointerdown', () => {
+    client.skipRound();
+  });
+
+  // Escape closes the mobile history drawer first, or skips the playback in progress.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
+    if (historyOpen) {
+      setHistoryOpen(false);
       return;
     }
     client.skipRound();
   });
-
-  // The keyboard reaches the Skip too.
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      client.skipRound();
-    }
-  });
-
-  const bet = new BetView(panel, (value) => client.setBet(value));
-  const quote = new QuoteView(panel);
-  const pick = new PickView(panel);
-
-  const actions = document.createElement('div');
-  actions.className = 'actions';
-  panel.append(actions);
-
-  new TurboToggle(actions, playback);
-  new MuteToggle(actions, sounds);
-  const flip = new FlipButton(actions, () => client.placeRound(pick.value));
-
-  const history = new HistoryView(historyElement);
 
   const render = (state: ClientState<Contract>): void => {
     loading.update(milestones(state, appMilestones));
@@ -165,6 +185,7 @@ async function boot(): Promise<void> {
     insufficient.update(state.quote.outOfBalance, state.connection.balance);
     bet.update(state.quote.bet, state.connection.balance, state.notice?.correctedBet ?? null);
     quote.update(state.quote);
+    pick.updateMultiplier(state.quote.quote?.multiplier ?? null);
     flip.update(state.quote.canPlaceRound, state.quote.outOfBalance);
     history.update(state.history);
   };

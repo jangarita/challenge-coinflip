@@ -4,7 +4,7 @@ import type { Connection } from '../core/client.ts';
 export const CONNECTION_LABEL: Record<Connection['state'], string> = {
   idle: 'Starting',
   connecting: 'Connecting…',
-  ready: 'Connected',
+  ready: 'Live',
   recovering: 'Reconnecting…',
   terminal: 'Disconnected',
 };

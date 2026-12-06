@@ -15,7 +15,7 @@ export class FlipButton {
     this.button = document.createElement('button');
     this.button.type = 'button';
     this.button.className = 'flip';
-    this.button.textContent = 'Flip';
+    this.button.textContent = 'Flip Coin';
     this.button.disabled = true;
     this.button.addEventListener('click', () => onFlip());
     host.append(this.button);
@@ -23,7 +23,7 @@ export class FlipButton {
 
   update(canPlaceRound: boolean, outOfBalance: boolean): void {
     this.button.disabled = !canPlaceRound;
-    this.button.textContent = outOfBalance ? 'Balance too low' : 'Flip';
+    this.button.textContent = outOfBalance ? 'Balance too low' : 'Flip Coin';
     if (outOfBalance) {
       this.button.dataset['blocked'] = 'true';
     } else {

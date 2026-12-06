@@ -1,10 +1,10 @@
-import { Application, Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { easeInOut, faceAt, frameAt, planFlip, skipPose } from './flip.ts';
 import type { Playback } from './playback.ts';
 import type { Pick } from './protocol.ts';
 
 /** The radius of the coin, in pixels. */
-export const COIN_RADIUS = 76;
+const COIN_RADIUS = 76;
 
 /** How fast the coin tumbles while it is in the air, in radians per second. */
 const SPIN_RATE = Math.PI * 6;
@@ -33,8 +33,15 @@ const HOVER = 70;
 /** How long the coin takes to reach its height, in milliseconds. */
 const RISE_MS = 260;
 
-/** Where the coin sits: in the space the controls leave free, above them. */
-export const COIN_HEIGHT_RATIO = 0.42;
+/** Where the coin sits vertically inside the stage. */
+const COIN_HEIGHT_RATIO = 0.45;
+
+interface Sparkle {
+  gfx: Graphics;
+  angle: number;
+  dist: number;
+  life: number;
+}
 
 /** Size of each square frame in the coin spritesheet, in pixels. */
 const FRAME_SIZE = 184;
@@ -79,12 +86,20 @@ function coinSprite(texture: Texture): Sprite {
  * between the two faces.
  */
 export class Coin extends Container {
+  private readonly spotlight: Graphics;
+  private readonly arena: Graphics;
+  private readonly castShadow: Graphics;
   private readonly coin: Container;
+  private readonly sparkles: Sparkle[];
   private readonly frames: Texture[];
   private readonly heads: Sprite;
   private readonly tails: Sprite;
   private readonly playback: Playback;
 
+  private stageScale = 1;
+  /** The lift and the scale the cast shadow was drawn at, so it is only redrawn when it moves. */
+  private shadowLift = Number.NaN;
+  private shadowScale = Number.NaN;
   private tumble = 0;
   private lift = 0;
   private mode: 'idle' | 'flying' | 'landing' | 'recalling' = 'idle';
@@ -110,21 +125,109 @@ export class Coin extends Container {
     super();
 
     this.frames = sliceFrames(sheet);
+    this.spotlight = new Graphics();
+    this.arena = new Graphics();
+    this.castShadow = new Graphics();
     this.coin = new Container();
     this.heads = coinSprite(this.frames[HEADS_FRAME]!);
     this.tails = coinSprite(this.frames[TAILS_FRAME]!);
     this.coin.addChild(this.heads, this.tails);
-    this.addChild(this.coin);
+
+    const sparkleLayer = new Container();
+    this.sparkles = Array.from({ length: 10 }, (_, index) => {
+      const gfx = new Graphics();
+      gfx
+        .poly([0, -10, 3, -3, 10, 0, 3, 3, 0, 10, -3, 3, -10, 0, -3, -3])
+        .fill({ color: index % 2 === 0 ? 0xe0b64a : 0xffdf97 });
+      gfx.alpha = 0;
+      sparkleLayer.addChild(gfx);
+      return { gfx, angle: (Math.PI * 2 * index) / 10, dist: 0, life: 0 };
+    });
+
+    this.addChild(this.spotlight, this.arena, this.castShadow, this.coin, sparkleLayer);
     this.playback = playback;
 
-    const center = (): void => {
-      this.position.set(app.renderer.width / 2, app.renderer.height * COIN_HEIGHT_RATIO);
+    const layout = (): void => {
+      const w = app.renderer.width;
+      const h = app.renderer.height;
+      this.position.set(w / 2, h * COIN_HEIGHT_RATIO);
+      this.stageScale = Math.max(0.82, Math.min(1.22, Math.min(w, h) / 420));
+      this.coin.scale.set(this.stageScale);
+      this.drawBackdrop(w, h);
+      this.drawShadow();
     };
-    app.renderer.on('resize', center);
-    center();
+    app.renderer.on('resize', layout);
+    layout();
 
-    app.ticker.add(() => this.tick());
+    app.ticker.add((ticker) => this.tick(ticker.deltaTime));
     this.render();
+  }
+
+  /** Burst 2D gold sparkles around the coin on a win. */
+  celebrate(): void {
+    if (this.playback.reducedMotion) {
+      return;
+    }
+    this.sparkles.forEach((sparkle, index) => {
+      sparkle.life = 1;
+      sparkle.dist = COIN_RADIUS * 0.85 * this.stageScale;
+      sparkle.gfx.alpha = 1;
+      sparkle.gfx.scale.set((0.85 + (index % 2) * 0.35) * this.stageScale);
+    });
+  }
+
+  private drawBackdrop(width: number, height: number): void {
+    const s = this.stageScale;
+    const floorY = COIN_RADIUS * s + 14 * s;
+
+    this.spotlight.clear();
+    const maxR = Math.min(width, height) * 0.5;
+    for (let r = maxR; r > 14; r -= 18) {
+      const t = 1 - r / maxR;
+      this.spotlight.circle(0, 20 * s, r).fill({ color: 0x23232e, alpha: 0.13 * t });
+    }
+
+    this.arena.clear();
+    const innerRx = 148 * s;
+    const innerRy = 38 * s;
+    const outerRx = 188 * s;
+    const outerRy = 49 * s;
+    this.arena
+      .ellipse(0, floorY, innerRx, innerRy)
+      .stroke({ width: 1.5, color: 0x2b2b38, alpha: 1 });
+    this.arena
+      .ellipse(0, floorY, outerRx, outerRy)
+      .stroke({ width: 1.2, color: 0x2b2b38, alpha: 0.7 });
+
+    const ticks = 16;
+    for (let i = 0; i < ticks; i++) {
+      const angle = (Math.PI * 2 * i) / ticks;
+      const x1 = Math.cos(angle) * (innerRx + 14 * s);
+      const y1 = floorY + Math.sin(angle) * (innerRy + 3.5 * s);
+      const x2 = Math.cos(angle) * (innerRx + 26 * s);
+      const y2 = floorY + Math.sin(angle) * (innerRy + 6.5 * s);
+      this.arena.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 1.5, color: 0x464650, alpha: 0.75 });
+    }
+  }
+
+  private drawShadow(): void {
+    const s = this.stageScale;
+    // Pixi rebuilds the geometry of a Graphics on every draw, so the shadow is only drawn
+    // when it moves: a coin at rest would pay for it sixty times a second.
+    if (this.lift === this.shadowLift && s === this.shadowScale) {
+      return;
+    }
+    this.shadowLift = this.lift;
+    this.shadowScale = s;
+
+    const floorY = COIN_RADIUS * s + 14 * s;
+    const jump = Math.min(1, this.lift / HOVER);
+    const scale = 1 - jump * 0.42;
+    const alpha = 0.52 - jump * 0.28;
+    this.castShadow.clear();
+    this.castShadow
+      .ellipse(0, floorY, 62 * s * scale, 14 * s * scale)
+      .fill({ color: 0x09090d, alpha });
   }
 
   /** The player pressed Flip: the coin leaves now, before the server answers. */
@@ -237,8 +340,19 @@ export class Coin extends Container {
     return HOVER * easeInOut(rise) + Math.sin(elapsed / 260) * 5 * rise;
   }
 
-  private tick(): void {
+  private tick(delta: number): void {
     const now = performance.now();
+
+    for (const sparkle of this.sparkles) {
+      if (sparkle.life > 0) {
+        sparkle.life -= 0.032 * delta;
+        sparkle.dist += 1.8 * this.stageScale * delta;
+        sparkle.gfx.x = Math.cos(sparkle.angle) * sparkle.dist;
+        sparkle.gfx.y = Math.sin(sparkle.angle) * sparkle.dist;
+        sparkle.gfx.alpha = Math.max(0, sparkle.life);
+        sparkle.gfx.rotation += 0.05 * delta;
+      }
+    }
 
     if (this.mode === 'flying') {
       const until = this.landStart === null ? now : Math.min(now, this.landStart);
@@ -289,7 +403,8 @@ export class Coin extends Container {
   }
 
   private render(): void {
-    this.coin.y = -this.lift;
+    this.coin.y = -this.lift * this.stageScale;
+    this.drawShadow();
 
     if (this.crossfadeTo !== null) {
       // Both faces are on screen while the crossfade runs, and the face the server

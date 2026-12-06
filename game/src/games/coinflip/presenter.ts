@@ -41,6 +41,9 @@ export class CoinFlipPresenter implements RoundPresenter<Contract> {
     await this.coin.land(round.result);
     // The coin is at rest: the landing is marked, and the vibration goes with it.
     this.sounds.land();
+    if (round.result === round.pick) {
+      this.coin.celebrate();
+    }
     await this.card.show(round, quotedMultiplier, !this.playback.turbo && !this.skipped);
   }
 
