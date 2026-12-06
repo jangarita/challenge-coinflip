@@ -76,10 +76,10 @@ describe('frameAt', () => {
     expect(frameAt(0)).toBe(0);
     expect(frameAt(Math.PI * 2)).toBe(0);
     expect(frameAt(-Math.PI * 2)).toBe(0);
-    expect(frameAt(Math.PI)).toBe(8);
-    expect(frameAt(-Math.PI)).toBe(8);
-    expect(frameAt(Math.PI / 2)).toBe(4);
-    expect(frameAt((Math.PI * 3) / 2)).toBe(4);
+    expect(frameAt(Math.PI)).toBe(4);
+    expect(frameAt(-Math.PI)).toBe(4);
+    expect(frameAt(Math.PI / 2)).toBe(2);
+    expect(frameAt((Math.PI * 3) / 2)).toBe(2);
     expect(frameAt(Math.PI * 2 - 0.01)).toBe(0);
   });
 });

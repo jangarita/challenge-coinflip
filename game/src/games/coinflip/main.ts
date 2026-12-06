@@ -63,6 +63,12 @@ async function boot(): Promise<void> {
 
   const appMilestones: Milestone[] = ['document', 'script'];
 
+  // The overlay is the first thing on the page. It used to be built after the engine and
+  // the coin sheet were ready, which meant the player looked at an empty screen for the
+  // whole of the first load and then saw a bar that jumped from half to full.
+  const loading = new LoadingOverlay(host);
+  loading.update(appMilestones);
+
   const topbar = document.createElement('header');
   topbar.className = 'topbar';
 
@@ -102,6 +108,9 @@ async function boot(): Promise<void> {
   const coin = new Coin(stage.app, playback, coinSheet);
   stage.app.stage.addChild(coin);
   appMilestones.push('engine');
+  // The engine is ready: the bar says so before the Socket opens, so the last step the
+  // player waits for is the one the server is in charge of.
+  loading.update(appMilestones);
 
   const balance = new BalanceView(stageElement);
   // The banner says the game is recovering: the shell stays usable while it is up.
@@ -117,8 +126,6 @@ async function boot(): Promise<void> {
     storage: window.sessionStorage,
     userId: userId(),
   });
-
-  const loading = new LoadingOverlay(host);
 
   const status = new StatusView(topbar);
   const topbarActions = document.createElement('div');

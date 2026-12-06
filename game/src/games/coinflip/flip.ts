@@ -43,10 +43,10 @@ export function faceAt(angle: number): Pick {
 }
 
 /**
- * The 16-step rotation cycle across the 15 spritesheet frames: the edge-on frame (4) is
+ * The 8-step rotation cycle across the 7 spritesheet frames: the edge-on frame (2) is
  * shared between both halves of the turn.
  */
-const FRAME_CYCLE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 4, 12, 13, 14] as const;
+const FRAME_CYCLE = [0, 1, 2, 3, 4, 5, 2, 6] as const;
 
 /** The spritesheet frame index for a given tumble angle, in radians. */
 export function frameAt(angle: number): number {

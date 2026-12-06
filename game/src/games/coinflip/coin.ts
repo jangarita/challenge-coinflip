@@ -47,10 +47,10 @@ interface Sparkle {
 const FRAME_SIZE = 184;
 
 /** Number of frames in the horizontal coin spritesheet. */
-const FRAME_COUNT = 15;
+const FRAME_COUNT = 7;
 
 const HEADS_FRAME = 0;
-const TAILS_FRAME = 8;
+const TAILS_FRAME = 4;
 
 function sliceFrames(sheet: Texture): Texture[] {
   return Array.from(
