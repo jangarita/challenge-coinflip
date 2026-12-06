@@ -51,11 +51,17 @@ so the Round died with it.
 The out-of-balance case is a HUD question, and it is the client's own: the Flip is disabled
 before the Round is sent, so the server never gets to refuse it. The client raises the state
 out of the Balance the server sent, and it says two things: that the Bet does not fit in the
-Balance, and that the way out is another tab. The `sessionId` lives in session storage,
-which is per tab, so another tab reaches the server without one and the server makes a new
-Session with the fixture's starting balance. There is no button for it: in a casino client
+Balance, and that the way out is a new Session. The `sessionId` lives in session storage,
+which is per tab, so a tab without one reaches the server without one and the server makes a
+new Session with the fixture's starting balance. There is no button for it: in a casino client
 that is a button that gives money away, and the storage seam would grow a `removeItem` for
 it. The trick goes in the README of the client, which is a ticket of its own.
+
+The way out has a wrinkle the client cannot see from here, and it was found by opening a second
+tab against the mock server: the server binds one Session to one player, so a tab opened while
+the old one is still open takes the Session over, with its Balance, and ends the old tab with
+`session_replaced`. The new Session needs the old Socket gone, so the HUD tells the player to
+close the tab and open a new one.
 
 The canvas follows its box through a ResizeObserver, because the engine only hears about the
 window: a Notice that appears, a panel that grows and a rotation all change the size of the
