@@ -1,3 +1,66 @@
+# Draftea Coin Flip: Game Client
+
+Mobile-first browser client (`game/`) built against the Draftea mock WebSocket server (`src/`).
+
+The server decides every outcome, multiplier, and balance. The client asks for a quote, places a round, animates the result returned by the server, and acknowledges the round once playback finishes.
+
+## Run the game
+
+Requires **Node 24+** (`>=24 <27`) and `pnpm`.
+
+1. Install dependencies once:
+
+```sh
+pnpm install
+```
+
+2. Start the mock server in one terminal (listens on `http://localhost:8080`):
+
+```sh
+pnpm start
+```
+
+3. Start the client dev server in a second terminal:
+
+```sh
+pnpm --filter draftea-coinflip-client dev
+```
+
+4. Open **<http://localhost:5173/>** in your browser (Vite also binds to LAN so a phone on the same Wi-Fi can open `http://<your-lan-ip>:5173/`, proxying `/games` to port `8080`).
+
+Optional query parameter: `?userId=alice` plays as a different user (defaults to `player`). Because the server allows one active socket per `userId`, opening a second tab with the same `userId` takes over the session and closes the first tab.
+
+## Demo / Phone Recording
+
+> **TODO before final commit:** Link the public URL or short screen recording from a real phone here (e.g. `docs/demo-phone.mp4`).
+
+## Verify & Measure
+
+```sh
+pnpm -r check                                  # client typecheck, lint, format check, and tests
+pnpm -r --include-workspace-root test          # mock server tests + client tests
+pnpm --filter draftea-coinflip-client measure  # cold first-load timing in headless Chrome
+```
+
+Other measurement modes (`measure:wire`, `measure:warm`, `measure:faults`) are covered in [PERFORMANCE.md](PERFORMANCE.md).
+
+## Deliverables & Project Docs
+
+| File | What's inside |
+| --- | --- |
+| [README.md](README.md) | Client setup, verification commands, and original mock server docs |
+| [DECISIONS.md](DECISIONS.md) | 15 technical decisions, trade-offs, and guided questions |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layering, server boundary, and how a second game reuses `core/` |
+| [AI_LOG.md](AI_LOG.md) | How AI tools were used, including rejected and corrected outputs |
+| [PERFORMANCE.md](PERFORMANCE.md) | First-load size, Slow 4G timings, and changes driven by measurements |
+| [KNOWN_GAPS.md](KNOWN_GAPS.md) | Scope cuts, rough edges, real-money gaps, and server-vs-brief notes |
+| [GLOSSARY.md](GLOSSARY.md) | Domain vocabulary used across code and docs |
+| [docs/adr/](docs/adr/) | Short Architecture Decision Records (`0001`–`0006`) |
+
+---
+
+> *Original mock server documentation from the starter repository, kept intact below for reference.*
+
 # Draftea coin-flip mock game server
 
 ## What this is
